@@ -94,3 +94,44 @@ export function isAllowed({ authorId, channelId, parentId, isDM }, { allowedUser
   if (!onlyChannel || isDM) return true;
   return channelId === onlyChannel || parentId === onlyChannel;
 }
+
+/**
+ * Finds the phone MCP server's URL and Authorization header in Claude Code's ~/.claude.json
+ * (user-scope `mcpServers.phone`). Returns null when it is not there.
+ */
+export function phoneMcpFromClaudeConfig(jsonText, serverName = 'phone') {
+  let cfg;
+  try {
+    cfg = JSON.parse(jsonText);
+  } catch {
+    return null;
+  }
+  const s = cfg?.mcpServers?.[serverName];
+  if (!s?.url) return null;
+  const headers = s.headers ?? {};
+  const authKey = Object.keys(headers).find((k) => k.toLowerCase() === 'authorization');
+  return { url: s.url, authorization: authKey ? headers[authKey] : null };
+}
+
+/** Pulls the first image out of a JSON-RPC tools/call response. Throws with the tool's message on failure. */
+export function imageFromToolResponse(response) {
+  if (response?.error) throw new Error(response.error.message ?? 'MCP error');
+  const result = response?.result;
+  const content = Array.isArray(result?.content) ? result.content : [];
+  if (result?.isError) {
+    const text = content.find((c) => c.type === 'text')?.text ?? 'tool error';
+    throw new Error(text);
+  }
+  const image = content.find((c) => c.type === 'image' && typeof c.data === 'string');
+  if (!image) throw new Error('no image in result');
+  return { buffer: Buffer.from(image.data, 'base64'), mimeType: image.mimeType ?? 'image/jpeg' };
+}
+
+/** Parses `!shot`, `!shot on`, `!shot off` (also 켜/꺼). Returns true/false, or null for a status query. */
+export function parseShotCommand(text) {
+  const arg = text.trim().split(/\s+/)[1]?.toLowerCase();
+  if (arg === undefined) return null;
+  if (['on', '켜', '켜기', 'true', '1'].includes(arg)) return true;
+  if (['off', '꺼', '끄기', 'false', '0'].includes(arg)) return false;
+  return undefined;
+}

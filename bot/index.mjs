@@ -5,8 +5,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
-import { isAllowed, parseEnv, parseStreamLine, progressText, splitMessage } from './lib.mjs';
+import { AttachmentBuilder, Client, Events, GatewayIntentBits, Partials } from 'discord.js';
+import {
+  imageFromToolResponse, isAllowed, parseEnv, parseShotCommand, parseStreamLine, phoneMcpFromClaudeConfig, progressText,
+  splitMessage,
+} from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const envPath = join(here, '.env');
@@ -45,6 +48,46 @@ const SYSTEM_PROMPT = [
 const sessionsPath = join(here, 'sessions.json');
 const sessions = existsSync(sessionsPath) ? JSON.parse(readFileSync(sessionsPath, 'utf8')) : {};
 const saveSessions = () => writeFileSync(sessionsPath, JSON.stringify(sessions, null, 2));
+
+// Bot settings changed by commands (e.g. !shot), kept across restarts. Screenshots default to off.
+const settingsPath = join(here, 'settings.json');
+const settings = { screenshot: false, ...(existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {}) };
+const saveSettings = () => writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+
+/** Phone MCP endpoint for screenshots: PHONE_MCP_URL/PHONE_MCP_TOKEN, else Claude Code's own `phone` server entry. */
+function phoneMcp() {
+  if (process.env.PHONE_MCP_URL) {
+    const t = process.env.PHONE_MCP_TOKEN;
+    return { url: process.env.PHONE_MCP_URL, authorization: t ? `Bearer ${t}` : null };
+  }
+  const path = join(homedir(), '.claude.json');
+  return existsSync(path) ? phoneMcpFromClaudeConfig(readFileSync(path, 'utf8')) : null;
+}
+
+/** Takes a screenshot through the phone MCP server and returns a Discord attachment. */
+async function captureScreen() {
+  const mcp = phoneMcp();
+  if (!mcp) throw new Error('phone MCP 서버 설정을 찾지 못했습니다 (PHONE_MCP_URL 또는 claude mcp add).');
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+  if (mcp.authorization) headers.Authorization = mcp.authorization;
+  const res = await fetch(mcp.url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'screenshot', arguments: { max_width: 720 } } }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const { buffer } = imageFromToolResponse(await res.json());
+  return new AttachmentBuilder(buffer, { name: 'screen.jpg' });
+}
+
+async function sendScreenshot(channel) {
+  try {
+    await channel.send({ files: [await captureScreen()] });
+  } catch (err) {
+    await channel.send(`📷 스크린샷 실패: ${err.message}`.slice(0, 1900));
+  }
+}
 
 /** The single running job: the phone has one screen, so jobs never run in parallel. */
 let current = null;
@@ -121,6 +164,7 @@ async function handleJob(message, prompt) {
   for (const chunk of splitMessage(body || '(응답 없음)')) {
     await message.channel.send(chunk);
   }
+  if (settings.screenshot) await sendScreenshot(message.channel);
 }
 
 const client = new Client({
@@ -151,6 +195,7 @@ client.on(Events.MessageCreate, async (message) => {
       await message.reply([
         '메시지를 보내면 공기계의 Claude Code가 폰을 조작합니다. 같은 채널(스레드)에서는 대화가 이어집니다.',
         '`!new` 새 대화 시작 · `!stop` 진행 중인 작업 중지 · `!status` 상태 확인',
+        '`!shot on` / `!shot off` 작업 후 스크린샷 첨부 켜기/끄기 (기본 꺼짐) · `!screen` 지금 화면 보기',
       ].join('\n'));
       return;
     }
@@ -168,7 +213,19 @@ client.on(Events.MessageCreate, async (message) => {
     }
     if (text === '!status') {
       const busy = current ? `작업 중 (${Math.round((Date.now() - current.started) / 1000)}초째)` : '대기 중';
-      await message.reply(`상태: ${busy} · 이 채널 세션: ${sessions[message.channelId] ? '있음' : '없음'}`);
+      await message.reply(`상태: ${busy} · 이 채널 세션: ${sessions[message.channelId] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'}`);
+      return;
+    }
+    if (text === '!shot' || text.startsWith('!shot ')) {
+      const want = parseShotCommand(text);
+      if (want === undefined) { await message.reply('사용법: `!shot on` 또는 `!shot off`'); return; }
+      if (want !== null) { settings.screenshot = want; saveSettings(); }
+      await message.reply(`📷 작업 후 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'}`);
+      return;
+    }
+    if (text === '!screen') {
+      if (current) { await message.reply('⏳ 작업 중에는 화면을 따로 찍지 않습니다. 끝난 뒤 다시 시도하세요.'); return; }
+      await sendScreenshot(message.channel);
       return;
     }
     if (current) {

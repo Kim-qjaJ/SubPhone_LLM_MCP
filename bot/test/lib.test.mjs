@@ -61,3 +61,29 @@ test('isAllowed accepts only the owner, in the configured channel, its threads, 
   assert.equal(isAllowed({ authorId: 'me', channelId: 'any', isDM: false }, { allowedUserId: 'me', channelId: '' }), true);
   assert.equal(isAllowed({ authorId: 'me', channelId: 'any' }, { allowedUserId: '' }), false);
 });
+
+test('phoneMcpFromClaudeConfig reads url and auth header case-insensitively', async () => {
+  const { phoneMcpFromClaudeConfig } = await import('../lib.mjs');
+  const json = JSON.stringify({ mcpServers: { phone: { type: 'http', url: 'http://127.0.0.1:8765/mcp', headers: { authorization: 'Bearer t' } } } });
+  assert.deepEqual(phoneMcpFromClaudeConfig(json), { url: 'http://127.0.0.1:8765/mcp', authorization: 'Bearer t' });
+  assert.equal(phoneMcpFromClaudeConfig('{}'), null);
+  assert.equal(phoneMcpFromClaudeConfig('not json'), null);
+  assert.deepEqual(phoneMcpFromClaudeConfig(JSON.stringify({ mcpServers: { phone: { url: 'u' } } })), { url: 'u', authorization: null });
+});
+
+test('imageFromToolResponse returns the image or throws the tool message', async () => {
+  const { imageFromToolResponse } = await import('../lib.mjs');
+  const ok = { result: { content: [{ type: 'image', data: Buffer.from('jpg').toString('base64'), mimeType: 'image/jpeg' }, { type: 'text', text: 'scale' }] } };
+  assert.equal(imageFromToolResponse(ok).buffer.toString(), 'jpg');
+  assert.throws(() => imageFromToolResponse({ result: { isError: true, content: [{ type: 'text', text: 'secure window' }] } }), /secure window/);
+  assert.throws(() => imageFromToolResponse({ error: { message: 'bad' } }), /bad/);
+  assert.throws(() => imageFromToolResponse({ result: { content: [] } }), /no image/);
+});
+
+test('parseShotCommand understands on/off in English and Korean', async () => {
+  const { parseShotCommand } = await import('../lib.mjs');
+  assert.equal(parseShotCommand('!shot'), null);
+  assert.equal(parseShotCommand('!shot on'), true);
+  assert.equal(parseShotCommand('!shot 꺼'), false);
+  assert.equal(parseShotCommand('!shot maybe'), undefined);
+});

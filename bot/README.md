@@ -21,11 +21,23 @@ cd /root/phone-agent-bot && npm install && npm test
 bash configure.sh      # 토큰·사용자 ID 입력 → .env (권한 600)
 npm start
 ```
-상시 실행: Ubuntu 안에서 `cp /root/phone-agent-bot/start-termux.sh /sdcard/Download/` 한 번 한 뒤, Termux(Ubuntu 밖) 새 세션에서 `bash /sdcard/Download/start-termux.sh`. 화면 꺼짐 방지(wake-lock) 후 봇을 띄우고, 종료되면 10초 뒤 재시작합니다.
+### 재부팅 후 자동 실행 (Termux:Boot)
+1. [Termux:Boot](https://github.com/termux/termux-boot/releases)를 Termux와 같은 출처(GitHub)에서 받아 설치하고, **한 번 실행**합니다(서명이 Termux와 같아야 함).
+2. Ubuntu 안에서 `cp start-termux.sh termux-boot/start-phone-agent /sdcard/Download/` 후, Termux(Ubuntu 밖)에서
+   ```
+   cp /sdcard/Download/start-termux.sh ~/start-phone-agent.sh
+   mkdir -p ~/.termux/boot && cp /sdcard/Download/start-phone-agent ~/.termux/boot/ && chmod +x ~/.termux/boot/start-phone-agent
+   ```
+3. Phone MCP 앱에서 **부팅 시 자동 시작**을 켭니다. Termux는 배터리 **제한 없음**.
+
+부팅 20초 뒤 봇이 뜨고, 종료되면 10초 뒤 재시작합니다. 이미 실행 중이면 새로 띄우지 않습니다. 로그: `~/phone-agent-boot.log`.
+손으로 띄울 때도 `bash ~/start-phone-agent.sh`를 쓰면 중복 실행이 막힙니다.
 
 ## 사용
 - 아무 메시지: 작업 지시. 같은 채널(스레드)에서는 이전 대화가 이어집니다. 작업마다 스레드를 열면 세션이 분리됩니다.
 - `!new` 새 대화 · `!stop` 진행 중 작업 중지 · `!status` 상태 · `!help`
+- `!shot on` / `!shot off`: 작업이 끝날 때 화면 스크린샷 첨부 (기본 꺼짐, 설정은 `settings.json`에 저장) · `!screen`: 지금 화면 한 장
+  - 스크린샷은 봇이 폰 MCP 서버를 직접 호출합니다. URL과 토큰은 Claude Code의 `phone` 등록(`~/.claude.json`)에서 읽고, `PHONE_MCP_URL`·`PHONE_MCP_TOKEN`으로 바꿀 수 있습니다. 은행 앱 같은 보안 화면은 찍히지 않습니다.
 - 작업은 한 번에 하나만 실행됩니다(화면이 하나라서).
 
 ## 알려진 문제: Claude Code 2.1.347+ 가 proot에서 `-p` 모드로 죽음
@@ -42,4 +54,4 @@ echo "DISABLE_AUTOUPDATER=1" >> .env
 - Claude Code에는 `mcp__phone` 도구만 허용합니다(`ALLOWED_TOOLS`). 셸·파일 도구는 비대화식 모드에서 자동 거부됩니다.
 - 시스템 프롬프트로 결제·송금·보안 설정 변경을 금지하고, 메시지 전송 같은 되돌릴 수 없는 동작은 실행 전에 확인을 요청하게 합니다. 다만 프롬프트 지시는 완벽한 차단이 아니므로 공기계에는 결제 수단·중요 계정을 두지 마세요.
 - 진행 표시에서 `type_text` 입력 내용은 길이만 보여줍니다.
-- `.env`, `sessions.json`은 커밋하지 않습니다.
+- `.env`, `sessions.json`, `settings.json`은 커밋하지 않습니다.

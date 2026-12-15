@@ -1,0 +1,7 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Termux:Boot runs every file in ~/.termux/boot/ after the phone boots.
+# Install: mkdir -p ~/.termux/boot && cp start-phone-agent ~/.termux/boot/ && chmod +x ~/.termux/boot/start-phone-agent
+# and copy ../start-termux.sh to ~/start-phone-agent.sh. Log: ~/phone-agent-boot.log
+termux-wake-lock
+sleep 20   # let Wi-Fi and the Phone MCP server come up first
+exec bash "$HOME/start-phone-agent.sh" >> "$HOME/phone-agent-boot.log" 2>&1
