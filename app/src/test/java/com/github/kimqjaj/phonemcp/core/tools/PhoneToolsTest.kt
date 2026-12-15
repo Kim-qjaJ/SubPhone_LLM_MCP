@@ -170,6 +170,21 @@ class AppMatcherTest {
         assertEquals(MatchResult.NotFound, AppMatcher.match("  ", apps))
     }
 
+    @Test fun aliasesFindAppsWithDifferentLabels() {
+        val withBrowser = apps + listOf(
+            AppInfo("브라우저", "com.sec.android.app.sbrowser"),
+            AppInfo("일로아", "com.sec.android.app.sbrowser.webapk.w764c"),
+        )
+        fun pkg(q: String) = (AppMatcher.match(q, withBrowser) as MatchResult.Found).app.packageName
+        assertEquals("com.sec.android.app.sbrowser", pkg("삼성 인터넷"))
+        assertEquals("com.sec.android.app.sbrowser", pkg("Samsung Internet"))
+        assertEquals("com.sec.android.app.sbrowser", pkg("인터넷"))
+        assertEquals("com.kakao.talk", pkg("카톡"))
+        assertEquals("com.google.android.youtube", pkg("유튜브"))
+        // Alias whose package is not installed falls through to normal matching.
+        assertEquals(MatchResult.NotFound, AppMatcher.match("크롬", withBrowser))
+    }
+
     @Test fun filterSortsAndMatchesPackage() {
         assertEquals(listOf("YouTube", "YouTube Music"), AppMatcher.filter("google", apps).map { it.label })
         assertEquals(5, AppMatcher.filter(null, apps).size)

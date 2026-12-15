@@ -18,7 +18,12 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        AccessibilityBridge.lastEventAt.set(android.os.SystemClock.uptimeMillis())
+        val now = android.os.SystemClock.uptimeMillis()
+        AccessibilityBridge.lastEventAt.set(now)
+        val type = event?.eventType ?: return
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            AccessibilityBridge.lastWindowChangeAt.set(now)
+        }
     }
 
     override fun onInterrupt() = Unit
@@ -45,6 +50,9 @@ object AccessibilityBridge {
 
     /** uptimeMillis of the last accessibility event. */
     val lastEventAt = AtomicLong(0)
+
+    /** uptimeMillis of the last window state / windows change (screen transition). */
+    val lastWindowChangeAt = AtomicLong(0)
 
     internal fun attach(s: PhoneAccessibilityService) {
         service = s

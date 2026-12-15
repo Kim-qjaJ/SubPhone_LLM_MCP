@@ -51,7 +51,8 @@ class TreeSerializer(
             }
         }
 
-        fun visit(node: UiNode, mergedIntoAncestor: Boolean) {
+        /** [coveringLabel]: label of the nearest emitted clickable ancestor, if any. */
+        fun visit(node: UiNode, mergedIntoAncestor: Boolean, coveringLabel: String?) {
             if (!node.isVisible) return
             considerScrollable(node)
 
@@ -61,9 +62,13 @@ class TreeSerializer(
             val hint = node.hintText?.takeIf { it.isNotBlank() }
             var childrenMerged = mergedIntoAncestor
 
+            var childCover = coveringLabel
+
             val include = interactive || ownText != null || hint != null
-            // Plain text already used as the label of a clickable ancestor is not repeated.
-            val skipAsMerged = include && !interactive && mergedIntoAncestor
+            // Plain text already shown as (part of) a clickable ancestor's label is not repeated:
+            // either merged into it by us, or already contained in it (web pages often do this).
+            val skipAsMerged = include && !interactive && hint == null &&
+                (mergedIntoAncestor || (ownText != null && coveringLabel != null && coveringLabel.contains(ownText.trim())))
 
             if (include && !skipAsMerged) {
                 var label = ownText
@@ -73,6 +78,8 @@ class TreeSerializer(
                 } else if (interactive) {
                     childrenMerged = false
                 }
+                if ((node.isClickable || node.isLongClickable) && label != null) childCover = label
+                else if (interactive) childCover = null
                 if (entries.size < maxElements) {
                     val id = nextId++
                     val type = typeName(node)
@@ -82,7 +89,7 @@ class TreeSerializer(
                     omitted++
                 }
             }
-            for (c in node.children) visit(c, childrenMerged)
+            for (c in node.children) visit(c, childrenMerged, childCover)
         }
 
         val mainPackage = windows.firstOrNull()?.packageName
@@ -94,7 +101,7 @@ class TreeSerializer(
                 if (!w.title.isNullOrBlank()) out.append(" \"").append(clean(w.title)).append('"')
                 out.append(" ---\n")
             }
-            visit(w.root, mergedIntoAncestor = false)
+            visit(w.root, mergedIntoAncestor = false, coveringLabel = null)
         }
         if (entries.isEmpty()) {
             out.append("(no accessible elements; the screen may be a game, video, canvas or secure view — use screenshot)\n")

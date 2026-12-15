@@ -18,6 +18,7 @@ object ToolSchemas {
         Action tools return the updated screen, so you rarely need to call get_screen again right after an action.
         Element ids are renumbered on every snapshot; always use ids from the most recent screen.
         Use screenshot only when the tree is empty or unclear (games, video, canvas, some web views), then act with x,y.
+        For web pages prefer Chrome: its page content appears in get_screen, while Samsung Internet shows only its toolbar.
         All coordinates are real screen pixels (see device_info for resolution).
     """.trimIndent()
 

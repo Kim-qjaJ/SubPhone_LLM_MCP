@@ -63,6 +63,22 @@ class AndroidDeviceController(
         return b.width() to b.height()
     }
 
+    /** Like [takeSnapshot], but tolerates the brief moment during app switches when no window is active. */
+    private suspend fun takeSnapshotRetrying(s: AccessibilityService, includeBounds: Boolean): Snapshot {
+        val deadline = SystemClock.uptimeMillis() + NO_WINDOW_RETRY_MS
+        while (true) {
+            try {
+                return takeSnapshot(s, includeBounds)
+            } catch (e: ToolException) {
+                if (SystemClock.uptimeMillis() >= deadline) throw e
+                delay(100)
+            }
+        }
+    }
+
+    private fun activePackage(s: AccessibilityService): String? =
+        runCatching { s.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+
     private fun takeSnapshot(s: AccessibilityService, includeBounds: Boolean): Snapshot {
         val windows = runCatching { s.windows }.getOrDefault(emptyList())
         val imeVisible = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
@@ -155,10 +171,17 @@ class AndroidDeviceController(
 
     override suspend fun getScreen(includeBounds: Boolean): String = withContext(Dispatchers.Default) {
         val s = service()
-        val snap = takeSnapshot(s, includeBounds)
+        val snap = takeSnapshotRetrying(s, includeBounds)
         registry.publish(snap)
-        screenWarnings() + snap.text
+        screenWarnings() + snap.text + browserHint(snap.packageName)
     }
+
+    /** Samsung Internet does not expose web page content to accessibility services (Chrome does). */
+    private fun browserHint(pkg: String?): String =
+        if (pkg != null && pkg.startsWith("com.sec.android.app.sbrowser")) {
+            "\n[note: Samsung Internet hides web page content from accessibility, so only the browser toolbar is listed. " +
+                "Use screenshot and tap(x,y) for the page, or open the URL in Chrome (open_app 'chrome'), whose page content is fully listed.]"
+        } else ""
 
     override suspend fun screenshot(maxWidth: Int, quality: Int): Screenshot {
         val s = service()
@@ -427,7 +450,13 @@ class AndroidDeviceController(
             ?: throw ToolException("App $packageName has no launcher activity.")
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         withContext(Dispatchers.Main) { s.startActivity(intent) }
-        return "Launched $packageName"
+        // Wait until the app is actually in front, so the returned screen is the app, not the previous one.
+        val deadline = SystemClock.uptimeMillis() + LAUNCH_WAIT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (activePackage(s) == packageName) return "Launched $packageName"
+            delay(100)
+        }
+        return "Launched $packageName (it is still opening; call get_screen if the screen below is not the app yet)"
     }
 
     override suspend fun deviceInfo(): String {
@@ -447,13 +476,28 @@ class AndroidDeviceController(
         }
     }
 
+    /**
+     * Waits for the screen to settle: at least 100 ms, then until accessibility events have been quiet
+     * for 200 ms. If a window transition started (window state change), allows up to
+     * [TRANSITION_WAIT_MS] instead of [maxMs], because new screens take longer than in-place updates.
+     */
     override suspend fun waitForIdle(maxMs: Long) {
         val start = SystemClock.uptimeMillis()
-        val quietMs = 150L
+        val quietMs = 200L
         delay(minOf(100L, maxMs))
-        while (SystemClock.uptimeMillis() - start < maxMs) {
-            if (SystemClock.uptimeMillis() - AccessibilityBridge.lastEventAt.get() >= quietMs) return
+        while (true) {
+            val now = SystemClock.uptimeMillis()
+            val transitioning = AccessibilityBridge.lastWindowChangeAt.get() >= start
+            val limit = if (transitioning) maxOf(maxMs, TRANSITION_WAIT_MS) else maxMs
+            if (now - start >= limit) return
+            if (now - AccessibilityBridge.lastEventAt.get() >= quietMs) return
             delay(30)
         }
+    }
+
+    private companion object {
+        const val NO_WINDOW_RETRY_MS = 1_500L
+        const val LAUNCH_WAIT_MS = 3_000L
+        const val TRANSITION_WAIT_MS = 2_000L
     }
 }

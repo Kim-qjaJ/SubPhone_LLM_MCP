@@ -82,6 +82,24 @@ class TreeSerializerTest {
         )
     }
 
+    @Test fun childTextAlreadyInClickableLabelIsNotRepeated() {
+        val card = FakeNode(contentDescription = "협동작전 시작 D-2 크라켄", isClickable = true, children = listOf(
+            text("협동작전"),
+            text("크라켄"),
+            text("접속 129명"),
+            FakeNode(className = "android.widget.Button", text = "크라켄", isClickable = true),
+        ))
+        assertEquals(
+            listOf(
+                "[package: web]",
+                "[1] View \"협동작전 시작 D-2 크라켄\" (clickable)",
+                "[2] Text \"접속 129명\"",
+                "[3] Button \"크라켄\"",
+            ),
+            lines(ser.serialize(listOf(WindowRoot("web", FakeNode(children = listOf(card)))), 1)),
+        )
+    }
+
     @Test fun statesAreShown() {
         val root = FakeNode(children = listOf(
             FakeNode(className = "android.widget.CheckBox", text = "Agree", isCheckable = true, isClickable = true),
