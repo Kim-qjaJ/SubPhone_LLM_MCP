@@ -23,7 +23,7 @@ class AppGraph(context: Context) {
     val log = RequestLog(capacity = 50)
     val registry = SnapshotRegistry()
     val device = AndroidDeviceController(context, registry)
-    val tools = PhoneTools(device)
+    val tools = PhoneTools(device, callTimeoutMs = 30_000)
 
     val versionName: String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -32,7 +32,8 @@ class AppGraph(context: Context) {
     val protocol = McpProtocol(
         ServerInfo("phone-mcp", versionName, ToolSchemas.SERVER_INSTRUCTIONS),
         tools,
-        toolTimeoutMs = 30_000,
+        // Per-call limit is enforced in PhoneTools; this one also covers waiting for earlier calls.
+        toolTimeoutMs = 120_000,
         listener = log,
     )
 }

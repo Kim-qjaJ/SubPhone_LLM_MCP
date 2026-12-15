@@ -7,6 +7,7 @@ import com.github.kimqjaj.phonemcp.core.apps.AppMatcher
 import com.github.kimqjaj.phonemcp.core.apps.MatchResult
 import com.github.kimqjaj.phonemcp.core.mcp.ToolContent
 import com.github.kimqjaj.phonemcp.core.mcp.ToolException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -145,6 +146,20 @@ class PhoneToolsTest {
         tools.callTool("wait", args("""{"ms":1500}"""))
         assertEquals(1500, currentTime - before)
         fails { tools.callTool("wait", args("""{"ms":20000}""")) }
+    }
+
+    @Test fun slowCallTimesOut() = runTest {
+        val t = PhoneTools(device, callTimeoutMs = 500)
+        assertTrue(fails { t.callTool("wait", args("""{"ms":1500}""")) }.message!!.contains("timed out"))
+    }
+
+    @Test fun waitingForTheLockDoesNotCountTowardsTheTimeout() = runTest {
+        val t = PhoneTools(device, callTimeoutMs = 12_000)
+        val first = async { t.callTool("wait", args("""{"ms":10000}""")) }
+        val second = async { t.callTool("wait", args("""{"ms":10000}""")) }
+        assertFalse(first.await().isError)
+        assertFalse(second.await().isError)
+        assertEquals(20_000, currentTime)
     }
 }
 

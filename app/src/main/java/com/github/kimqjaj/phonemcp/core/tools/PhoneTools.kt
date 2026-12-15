@@ -10,14 +10,18 @@ import com.github.kimqjaj.phonemcp.core.mcp.ToolResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 
 /**
  * Maps MCP tool calls onto a [DeviceController]. Calls are serialized: the phone has one screen.
+ * [callTimeoutMs] limits the time a call runs once it holds the lock; time spent waiting for
+ * an earlier call to finish does not count.
  */
 class PhoneTools(
     private val device: DeviceController,
+    private val callTimeoutMs: Long = 30_000,
     private val settleMs: Long = 500,
     private val minScreenshotIntervalMs: Long = 1_000,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -29,8 +33,12 @@ class PhoneTools(
     override fun listTools(): List<ToolDefinition> = ToolSchemas.all
 
     override suspend fun callTool(name: String, arguments: JsonObject): ToolResult = mutex.withLock {
-        val a = Args(arguments)
-        when (name) {
+        withTimeoutOrNull(callTimeoutMs) { run(name, Args(arguments)) }
+            ?: throw ToolException("Tool '$name' timed out after ${callTimeoutMs}ms")
+    }
+
+    private suspend fun run(name: String, a: Args): ToolResult {
+        return when (name) {
             "get_screen" -> ToolResult.text(device.getScreen(a.bool("include_bounds", false)))
             "screenshot" -> screenshot(a)
             "tap" -> action(a) { device.tap(a.target()) }
