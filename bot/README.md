@@ -28,6 +28,15 @@ npm start
 - `!new` 새 대화 · `!stop` 진행 중 작업 중지 · `!status` 상태 · `!help`
 - 작업은 한 번에 하나만 실행됩니다(화면이 하나라서).
 
+## 알려진 문제: Claude Code 2.1.347+ 가 proot에서 `-p` 모드로 죽음
+`panic: malloc: pointer is not the start of an allocated block` (Bun 1.5.0)으로 시작 1~2초 만에 종료됩니다. 대화형 실행은 정상이고, 2.1.346 이하는 `-p`도 정상입니다(2026-12-16 확인, 2.1.348도 재현).
+봇 전용으로 이전 버전을 따로 설치해 고정하세요:
+```
+npm install --prefix /opt/claude-pinned @anthropic-ai/claude-code@2.1.346
+echo "CLAUDE_BIN=/opt/claude-pinned/node_modules/.bin/claude" >> .env
+echo "DISABLE_AUTOUPDATER=1" >> .env
+```
+
 ## 보안
 - `ALLOWED_USER_ID` 한 명의 메시지만 처리하고 나머지는 무시합니다.
 - Claude Code에는 `mcp__phone` 도구만 허용합니다(`ALLOWED_TOOLS`). 셸·파일 도구는 비대화식 모드에서 자동 거부됩니다.
