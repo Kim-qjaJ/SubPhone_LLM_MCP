@@ -90,7 +90,7 @@ class McpProtocolTest {
         val r = protocol.handle(req("""{"jsonrpc":"2.0","id":"a","method":"tools/list"}"""))
         assertEquals(200, r.status)
         assertEquals(4, r.body!!.result()["tools"]!!.jsonArray.size)
-        assertEquals("a", r.body!!["id"]!!.jsonPrimitive.content)
+        assertEquals("a", r.body["id"]!!.jsonPrimitive.content)
     }
 
     @Test fun legacyUnsupportedHeaderVersionIs400() = runTest {
@@ -229,7 +229,7 @@ class McpProtocolTest {
         ))
         assertEquals(400, r.status)
         assertEquals(ErrorCodes.UNSUPPORTED_PROTOCOL_VERSION, r.body!!.errorCode())
-        val supported = r.body!!["error"]!!.jsonObject["data"]!!.jsonObject["supported"]!!.jsonArray.map { it.jsonPrimitive.content }
+        val supported = r.body["error"]!!.jsonObject["data"]!!.jsonObject["supported"]!!.jsonArray.map { it.jsonPrimitive.content }
         assertTrue("2026-07-28" in supported)
     }
 

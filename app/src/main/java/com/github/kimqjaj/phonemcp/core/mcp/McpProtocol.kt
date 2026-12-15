@@ -109,7 +109,7 @@ class McpProtocol(
         if (params != null && params !is JsonObject) {
             return errorResponse(id, JsonRpcException(ErrorCodes.INVALID_PARAMS, "params must be an object"))
         }
-        val paramsObj = params as? JsonObject ?: JsonObject(emptyMap())
+        val paramsObj = params ?: JsonObject(emptyMap())
 
         // Notifications: nothing to do server-side (notifications/initialized, cancelled...).
         if (id == null) return McpHttpResponse(202, null)
@@ -243,7 +243,11 @@ class McpProtocol(
         } catch (e: Exception) {
             ToolResult.error("Tool '$name' failed: ${e::class.simpleName}: ${e.message}")
         }
-        runCatching { listener?.onToolCall(name, args, result, clock() - start) }
+        try {
+            listener?.onToolCall(name, args, result, clock() - start)
+        } catch (_: Exception) {
+            // logging must never break a tool call
+        }
 
         return buildJsonObject {
             putJsonArray("content") { result.content.forEach { add(it.toJson()) } }

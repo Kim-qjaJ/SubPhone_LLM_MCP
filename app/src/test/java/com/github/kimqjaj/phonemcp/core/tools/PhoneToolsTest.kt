@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.github.kimqjaj.phonemcp.core.tools
 
 import com.github.kimqjaj.phonemcp.core.apps.AppInfo
