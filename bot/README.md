@@ -28,9 +28,15 @@ npm start
    cp /sdcard/Download/start-termux.sh ~/start-phone-agent.sh
    mkdir -p ~/.termux/boot && cp /sdcard/Download/start-phone-agent ~/.termux/boot/ && chmod +x ~/.termux/boot/start-phone-agent
    ```
-3. Phone MCP 앱에서 **부팅 시 자동 시작**을 켭니다. Termux는 배터리 **제한 없음**.
+3. Phone MCP 앱에서 **부팅 시 자동 시작**을 켭니다.
+4. **Termux와 Termux:Boot 둘 다** 배터리 **제한 없음**으로 둡니다. 새로 설치한 Termux:Boot는 대기 버킷이 NEVER라서, 부팅 스크립트를 실행해도 Termux 서비스 시작이 막힙니다(실기기에서 확인). adb로는:
+   ```
+   adb shell dumpsys deviceidle whitelist +com.termux +com.termux.boot
+   adb shell cmd appops set com.termux.boot RUN_ANY_IN_BACKGROUND allow
+   adb shell am set-standby-bucket com.termux.boot active
+   ```
 
-부팅 20초 뒤 봇이 뜨고, 종료되면 10초 뒤 재시작합니다. 이미 실행 중이면 새로 띄우지 않습니다. 로그: `~/phone-agent-boot.log`.
+One UI는 부팅 완료 신호를 1~2분 늦게 보내므로, 부팅 후 약 2분 뒤 봇이 뜹니다(S22+ 실측). 봇이 종료되면 10초 뒤 재시작합니다. 이미 실행 중이면 새로 띄우지 않습니다. 로그: `~/phone-agent-boot.log`.
 손으로 띄울 때도 `bash ~/start-phone-agent.sh`를 쓰면 중복 실행이 막힙니다.
 
 ## 사용
