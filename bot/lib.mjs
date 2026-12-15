@@ -156,3 +156,116 @@ export function shouldHandle({ mentionMode, isDM, mentioned, text }) {
   if (!mentionMode || isDM) return true;
   return mentioned || text.startsWith('!');
 }
+
+// ------------------------------------------------------------------ multiple AI backends
+
+export const BACKENDS = ['claude', 'gemini', 'codex'];
+
+/** Accepts names/aliases like "gpt", "openai", "제미나이", "클로드". Returns a backend id or null. */
+export function normalizeBackend(name) {
+  const n = (name ?? '').trim().toLowerCase();
+  if (['claude', 'claude-code', 'cc', '클로드'].includes(n)) return 'claude';
+  if (['gemini', 'agy', 'antigravity', 'google', '제미나이', '제미니'].includes(n)) return 'gemini';
+  if (['codex', 'gpt', 'openai', 'chatgpt', '지피티', '코덱스'].includes(n)) return 'codex';
+  return null;
+}
+
+/**
+ * Builds the command line for one turn.
+ * opts: { prompt, sessionId, systemPrompt, model, bin, allowedTools, extraArgs }
+ */
+export function buildCommand(backend, opts) {
+  const { prompt, sessionId, systemPrompt, model, bin, allowedTools = ['mcp__phone'], extraArgs = [] } = opts;
+  if (backend === 'claude') {
+    const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose',
+      '--append-system-prompt', systemPrompt, '--allowedTools', ...allowedTools];
+    if (sessionId) args.push('--resume', sessionId);
+    if (model) args.push('--model', model);
+    return { cmd: bin || 'claude', args: [...args, ...extraArgs] };
+  }
+  if (backend === 'gemini') {
+    // Antigravity CLI has no system-prompt flag: the instructions go in front of the first prompt.
+    const text = sessionId ? prompt : `${systemPrompt}\n\nUser request: ${prompt}`;
+    const args = ['-p', text, '--output-format', 'stream-json'];
+    if (sessionId) args.push('--conversation', sessionId);
+    if (model) args.push('--model', model);
+    return { cmd: bin || 'agy', args: [...args, ...extraArgs] };
+  }
+  if (backend === 'codex') {
+    const text = sessionId ? prompt : `${systemPrompt}\n\nUser request: ${prompt}`;
+    const common = ['--json', '--skip-git-repo-check'];
+    if (model) common.push('-m', model);
+    const args = sessionId
+      ? ['exec', ...common, ...extraArgs, 'resume', sessionId, text]
+      : ['exec', ...common, ...extraArgs, text];
+    return { cmd: bin || 'codex', args };
+  }
+  throw new Error(`unknown backend: ${backend}`);
+}
+
+/** Antigravity CLI (`agy -p --output-format stream-json`) line → events (same shape as parseStreamLine). */
+export function parseAgyLine(line) {
+  let msg;
+  try { msg = JSON.parse(line); } catch { return []; }
+  const events = [];
+  if (msg.event === 'init' && msg.conversation_id) {
+    events.push({ kind: 'session', id: msg.conversation_id });
+  } else if (msg.event === 'step_update' && msg.step_update) {
+    const s = msg.step_update;
+    if (s.step_type === 'agent_response' || s.step_type === 'user_input') return events;
+    if (s.state === 'ACTIVE' || s.state === 'DONE') {
+      const key = `${s.step_index}`;
+      const name = s.tool_name ?? s.tool ?? s.name ?? s.mcp_tool_name ?? s.step_type;
+      const args = s.arguments ?? s.args ?? s.input ?? s.tool_input;
+      events.push({ kind: 'tool', key, text: describeToolUse(String(name), typeof args === 'object' && args ? args : {}) });
+    }
+  } else if (msg.event === 'result' && msg.result) {
+    const r = msg.result;
+    events.push({
+      kind: 'result',
+      text: (r.response ?? '').trim(),
+      isError: r.status !== 'SUCCESS',
+      turns: r.num_turns ?? 0,
+      durationMs: Math.round((r.duration_seconds ?? 0) * 1000),
+      sessionId: r.conversation_id,
+    });
+  } else if (msg.event === 'error') {
+    events.push({ kind: 'text', text: `오류: ${msg.error?.message ?? JSON.stringify(msg.error ?? msg).slice(0, 300)}` });
+  }
+  return events;
+}
+
+/** Codex CLI (`codex exec --json`) line → events. */
+export function parseCodexLine(line) {
+  let msg;
+  try { msg = JSON.parse(line); } catch { return []; }
+  const events = [];
+  if (msg.type === 'thread.started' && msg.thread_id) {
+    events.push({ kind: 'session', id: msg.thread_id });
+  } else if (msg.type === 'item.started' && msg.item) {
+    const it = msg.item;
+    if (it.type === 'mcp_tool_call') {
+      const args = typeof it.arguments === 'string' ? safeJson(it.arguments) : it.arguments;
+      events.push({ kind: 'tool', key: it.id, text: describeToolUse(`mcp__${it.server ?? 'phone'}__${it.tool ?? '?'}`, args ?? {}) });
+    } else if (it.type === 'command_execution') {
+      events.push({ kind: 'tool', key: it.id, text: `shell: ${String(it.command ?? '').slice(0, 80)}` });
+    }
+  } else if (msg.type === 'item.completed' && msg.item?.type === 'agent_message' && msg.item.text) {
+    events.push({ kind: 'text', text: msg.item.text.trim() });
+  } else if (msg.type === 'turn.completed') {
+    events.push({ kind: 'result', text: '', isError: false, turns: 1, durationMs: 0 });
+  } else if (msg.type === 'turn.failed' || msg.type === 'error') {
+    const m = msg.error?.message ?? msg.message ?? 'Codex error';
+    events.push({ kind: 'result', text: `오류: ${m}`, isError: true, turns: 0, durationMs: 0 });
+  }
+  return events;
+}
+
+function safeJson(s) {
+  try { return JSON.parse(s); } catch { return {}; }
+}
+
+/** Picks the line parser for a backend. */
+export function parserFor(backend) {
+  return backend === 'gemini' ? parseAgyLine : backend === 'codex' ? parseCodexLine : parseStreamLine;
+}

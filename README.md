@@ -142,6 +142,13 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 공기계의 Termux에 Ubuntu(proot-distro)를 깔고 공식 설치 스크립트(`curl -fsSL https://claude.ai/install.sh | bash`)로 Claude Code를 설치하면, `http://127.0.0.1:8765/mcp`로 이 서버에 붙어 폰 혼자 동작합니다(Termux는 GitHub/F-Droid 버전 사용, Android 공식 지원 환경은 아님).
 메인폰 디스코드에서 지시를 보내는 봇은 [`bot/`](bot/README.md)을 참고하세요.
 
+## 8. 다른 MCP 클라이언트 (Gemini·GPT)
+서버는 표준 Streamable HTTP + Bearer 토큰이라 Claude 외 클라이언트도 붙습니다.
+- **Antigravity CLI (Gemini)**: `agy mcp add --type http --header "Authorization: Bearer <토큰>" phone http://<폰IP>:8765/mcp`
+- **Codex CLI (GPT)**: `codex mcp add phone --url http://<폰IP>:8765/mcp --bearer-token-env-var PHONE_MCP_TOKEN` 후 환경 변수 `PHONE_MCP_TOKEN`에 토큰
+- **Gemini CLI**(구버전, Antigravity로 대체됨): `~/.gemini/settings.json`의 `mcpServers.phone = {"httpUrl": "...", "headers": {"Authorization": "Bearer $PHONE_MCP_TOKEN"}}`
+디스코드 봇에서 AI를 바꾸는 방법은 [`bot/README.md`](bot/README.md)의 "다른 AI 쓰기"를 참고하세요.
+
 ## 보안
 - **Tailscale 사용을 권장합니다.** 폰과 PC를 같은 tailnet에 넣고 100.x 주소로 접속하세요.
 - **포트를 인터넷에 직접 열지 마세요**(공유기 포트포워딩 금지). 이 서버는 폰 전체를 조작할 수 있고, 통신은 암호화되지 않은 HTTP입니다.

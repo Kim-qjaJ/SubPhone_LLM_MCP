@@ -105,3 +105,57 @@ test('shouldHandle: mention mode needs a mention in servers, except commands and
   assert.equal(shouldHandle({ mentionMode: true, isDM: true, mentioned: false, text: '해줘' }), true);
   assert.equal(shouldHandle({ mentionMode: true, isDM: false, mentioned: true, text: '' }), false);
 });
+
+test('normalizeBackend maps aliases', async () => {
+  const { normalizeBackend } = await import('../lib.mjs');
+  assert.equal(normalizeBackend('GPT'), 'codex');
+  assert.equal(normalizeBackend('제미나이'), 'gemini');
+  assert.equal(normalizeBackend('agy'), 'gemini');
+  assert.equal(normalizeBackend('claude'), 'claude');
+  assert.equal(normalizeBackend('llama'), null);
+});
+
+test('buildCommand: claude, gemini (agy) and codex, new and resumed', async () => {
+  const { buildCommand } = await import('../lib.mjs');
+  const base = { prompt: '설정 열어줘', systemPrompt: 'SYS', model: '', allowedTools: ['mcp__phone'] };
+  const c = buildCommand('claude', { ...base, sessionId: 's1', bin: '/opt/claude' });
+  assert.equal(c.cmd, '/opt/claude');
+  assert.deepEqual(c.args.slice(0, 2), ['-p', '설정 열어줘']);
+  assert.ok(c.args.includes('--append-system-prompt') && c.args.includes('--resume') && c.args.includes('s1'));
+
+  const g = buildCommand('gemini', { ...base, extraArgs: ['--sandbox'] });
+  assert.equal(g.cmd, 'agy');
+  assert.ok(g.args[1].startsWith('SYS') && g.args[1].includes('설정 열어줘'));
+  assert.deepEqual(g.args.slice(2), ['--output-format', 'stream-json', '--sandbox']);
+  const g2 = buildCommand('gemini', { ...base, sessionId: 'conv-1' });
+  assert.equal(g2.args[1], '설정 열어줘');
+  assert.ok(g2.args.includes('--conversation') && g2.args.includes('conv-1'));
+
+  const x = buildCommand('codex', { ...base, extraArgs: ['--sandbox', 'read-only'] });
+  assert.deepEqual(x.args.slice(0, 5), ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only']);
+  assert.ok(x.args.at(-1).startsWith('SYS'));
+  const x2 = buildCommand('codex', { ...base, sessionId: 't-1' });
+  assert.deepEqual(x2.args.slice(-3), ['resume', 't-1', '설정 열어줘']);
+});
+
+test('parseAgyLine maps init, tool steps and result (real agy 1.5.25 output shape)', async () => {
+  const { parseAgyLine } = await import('../lib.mjs');
+  assert.deepEqual(parseAgyLine('{"event":"init","conversation_id":"c1","init":{"model":"m"}}'), [{ kind: 'session', id: 'c1' }]);
+  assert.deepEqual(parseAgyLine('{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"OK"}}'), []);
+  const [t] = parseAgyLine('{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"call_mcp_tool","tool_name":"mcp__phone__tap","arguments":{"id":3}}}');
+  assert.equal(t.kind, 'tool');
+  assert.equal(t.key, '2');
+  assert.equal(t.text, 'tap {"id":3}');
+  const [r] = parseAgyLine('{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"OK\\n","duration_seconds":5.1,"num_turns":1}}');
+  assert.deepEqual(r, { kind: 'result', text: 'OK', isError: false, turns: 1, durationMs: 5100, sessionId: 'c1' });
+});
+
+test('parseCodexLine maps thread, mcp calls, messages and turn end', async () => {
+  const { parseCodexLine } = await import('../lib.mjs');
+  assert.deepEqual(parseCodexLine('{"type":"thread.started","thread_id":"t1"}'), [{ kind: 'session', id: 't1' }]);
+  const [t] = parseCodexLine('{"type":"item.started","item":{"id":"i1","type":"mcp_tool_call","server":"phone","tool":"open_app","arguments":{"name_or_package":"설정"}}}');
+  assert.equal(t.text, 'open_app {"name_or_package":"설정"}');
+  assert.deepEqual(parseCodexLine('{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"완료 "}}'), [{ kind: 'text', text: '완료' }]);
+  assert.equal(parseCodexLine('{"type":"turn.completed","usage":{}}')[0].kind, 'result');
+  assert.equal(parseCodexLine('{"type":"turn.failed","error":{"message":"quota"}}')[0].isError, true);
+});

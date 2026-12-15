@@ -42,10 +42,36 @@ One UI는 부팅 완료 신호를 1~2분 늦게 보내므로, 부팅 후 약 2�
 ## 사용
 - 아무 메시지: 작업 지시. 같은 채널(스레드)에서는 이전 대화가 이어집니다. 작업마다 스레드를 열면 세션이 분리됩니다.
 - `!new` 새 대화 · `!stop` 진행 중 작업 중지 · `!status` 상태 · `!help`
+- `!ai claude` / `!ai gemini` / `!ai codex`: 사용할 AI 바꾸기 (아래 "다른 AI 쓰기")
 - `!mention on` / `!mention off`: 서버 채널에서는 봇을 멘션(또는 봇 메시지에 답장)한 메시지에만 반응 (기본 꺼짐). `!` 명령어와 DM은 멘션 없이도 받습니다.
 - `!shot on` / `!shot off`: 작업이 끝날 때 화면 스크린샷 첨부 (기본 꺼짐, 설정은 `settings.json`에 저장) · `!screen`: 지금 화면 한 장
   - 스크린샷은 봇이 폰 MCP 서버를 직접 호출합니다. URL과 토큰은 Claude Code의 `phone` 등록(`~/.claude.json`)에서 읽고, `PHONE_MCP_URL`·`PHONE_MCP_TOKEN`으로 바꿀 수 있습니다. 은행 앱 같은 보안 화면은 찍히지 않습니다.
 - 작업은 한 번에 하나만 실행됩니다(화면이 하나라서).
+
+## 다른 AI 쓰기: Gemini (Antigravity CLI), GPT (Codex CLI)
+디스코드에서 `!ai gemini` / `!ai codex` / `!ai claude`로 바꿉니다(설정 유지, 대화는 AI마다 따로 이어짐). Gemini CLI는 2026-06에 Antigravity CLI(`agy`)로 대체되어 `agy`를 씁니다.
+
+설치·등록 (Ubuntu 안에서, 한 번만):
+```
+curl -fsSL https://antigravity.google/cli/install.sh | bash      # → /root/.local/bin/agy
+npm install -g @openai/codex
+node register-other-clis.mjs     # Claude Code의 phone 등록(URL·토큰)을 agy와 codex에 복사
+```
+로그인 (직접 해야 함):
+- Gemini: `agy` 를 한 번 실행 → 나온 구글 로그인 URL을 브라우저에서 열고 코드를 붙여넣기
+- GPT: `codex login --device-auth` → 안내된 페이지에서 코드 입력 (ChatGPT 계정)
+
+봇이 넘기는 옵션 (`.env`로 바꿀 수 있음):
+| AI | 실행 파일 | 기본 추가 옵션 |
+|---|---|---|
+| gemini | `GEMINI_BIN` (기본 `agy`) | `GEMINI_ARGS="--dangerously-skip-permissions --sandbox"` |
+| codex | `CODEX_BIN` (기본 `codex`) | `CODEX_ARGS="--sandbox read-only -c mcp_servers.phone.default_tools_approval_mode=\"approve\" -c features.shell_tool=false"` |
+
+- `agy`는 도구별 허용 목록 옵션이 없어 권한 확인을 끄고(`--dangerously-skip-permissions`) 터미널 제한(`--sandbox`)을 켭니다. Claude처럼 폰 도구만 허용하는 강제 장치가 아니므로, 공기계에는 중요한 데이터를 두지 마세요.
+- Codex 옵션의 `default_tools_approval_mode`, `features.shell_tool`은 문서 요약 기준이며 아직 실기기에서 확인하지 못했습니다. 동작이 다르면 `CODEX_ARGS`를 조정하세요.
+- 시스템 지시(결제 금지 등)는 두 CLI 모두 별도 옵션이 없어 첫 메시지 앞에 붙여 보냅니다.
+- 로그인 전에 `agy`를 고르면 로그인 대기로 멈춰 있다가 시간 초과(기본 10분)로 끝납니다. 그럴 땐 `!stop`.
+- 공기계(proot)에서 `agy` 1.5.31, `codex` 0.177.4 모두 실행됨을 확인(2026-12-16, 로그인 전 단계까지).
 
 ## 알려진 문제: Claude Code 2.1.347+ 가 proot에서 `-p` 모드로 죽음
 `panic: malloc: pointer is not the start of an allocated block` (Bun 1.5.0)으로 시작 1~2초 만에 종료됩니다. 대화형 실행은 정상이고, 2.1.346 이하는 `-p`도 정상입니다(2026-12-16 확인, 2.1.348도 재현).

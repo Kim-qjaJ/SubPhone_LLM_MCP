@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AttachmentBuilder, Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import {
-  imageFromToolResponse, isAllowed, parseEnv, parseStreamLine, parseToggleCommand, phoneMcpFromClaudeConfig, progressText,
+  BACKENDS, buildCommand, imageFromToolResponse, isAllowed, normalizeBackend, parseEnv, parserFor, parseToggleCommand, phoneMcpFromClaudeConfig, progressText,
   shouldHandle, splitMessage, stripBotMention,
 } from './lib.mjs';
 
@@ -28,7 +28,26 @@ const config = {
   allowedTools: (process.env.ALLOWED_TOOLS || 'mcp__phone').split(',').map((s) => s.trim()).filter(Boolean),
   timeoutMs: Number(process.env.TIMEOUT_MIN || 10) * 60_000,
   model: process.env.CLAUDE_MODEL || '',
+  // Other AI CLIs (see README). Extra args are split on spaces.
+  backends: {
+    claude: { bin: process.env.CLAUDE_BIN || 'claude', model: process.env.CLAUDE_MODEL || '', extraArgs: [] },
+    gemini: {
+      bin: process.env.GEMINI_BIN || 'agy',
+      model: process.env.GEMINI_MODEL || '',
+      extraArgs: splitArgs(process.env.GEMINI_ARGS ?? '--dangerously-skip-permissions --sandbox'),
+    },
+    codex: {
+      bin: process.env.CODEX_BIN || 'codex',
+      model: process.env.CODEX_MODEL || '',
+      extraArgs: splitArgs(process.env.CODEX_ARGS
+        ?? '--sandbox read-only -c mcp_servers.phone.default_tools_approval_mode="approve" -c features.shell_tool=false'),
+    },
+  },
 };
+
+function splitArgs(s) {
+  return s.trim() ? s.trim().split(/\s+/) : [];
+}
 
 if (!config.token || !config.allowedUserId) {
   console.error('DISCORD_TOKEN and ALLOWED_USER_ID must be set (bot/.env).');
@@ -51,7 +70,7 @@ const saveSessions = () => writeFileSync(sessionsPath, JSON.stringify(sessions, 
 
 // Bot settings changed by commands (e.g. !shot), kept across restarts. Screenshots default to off.
 const settingsPath = join(here, 'settings.json');
-const settings = { screenshot: false, mentionOnly: false, ...(existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {}) };
+const settings = { screenshot: false, mentionOnly: false, backend: 'claude', ...(existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {}) };
 const saveSettings = () => writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
 /** Phone MCP endpoint for screenshots: PHONE_MCP_URL/PHONE_MCP_TOKEN, else Claude Code's own `phone` server entry. */
@@ -92,15 +111,28 @@ async function sendScreenshot(channel) {
 /** The single running job: the phone has one screen, so jobs never run in parallel. */
 let current = null;
 
-function runClaude(prompt, sessionId, onEvent) {
-  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose',
-    '--append-system-prompt', SYSTEM_PROMPT, '--allowedTools', ...config.allowedTools];
-  if (sessionId) args.push('--resume', sessionId);
-  if (config.model) args.push('--model', config.model);
+const AI_LABEL = { claude: 'Claude (Claude Code)', gemini: 'Gemini (Antigravity CLI)', codex: 'GPT (Codex CLI)' };
 
-  const child = spawn(config.claudeBin, args, { cwd: config.workDir, stdio: ['ignore', 'pipe', 'pipe'] });
+/** Session key per channel and AI: switching AI starts a separate conversation. Claude keeps the old key. */
+const sessionKey = (backend, channelId) => (backend === 'claude' ? channelId : `${backend}:${channelId}`);
+
+function runAgent(backend, prompt, sessionId, onEvent) {
+  const b = config.backends[backend];
+  const { cmd, args } = buildCommand(backend, {
+    prompt, sessionId, systemPrompt: SYSTEM_PROMPT, model: b.model, bin: b.bin,
+    allowedTools: config.allowedTools, extraArgs: b.extraArgs,
+  });
+  const env = { ...process.env };
+  if (backend === 'codex' && !env.PHONE_MCP_TOKEN) {
+    // Codex reads the phone MCP token from this variable (codex mcp add --bearer-token-env-var PHONE_MCP_TOKEN).
+    const auth = phoneMcp()?.authorization;
+    if (auth) env.PHONE_MCP_TOKEN = auth.replace(/^Bearer\s+/i, '');
+  }
+  const parse = parserFor(backend);
+  const child = spawn(cmd, args, { cwd: config.workDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let buffer = '';
   let stderr = '';
+  child.on('error', (err) => { stderr += `\n${err.message}`; });
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
     buffer += chunk;
@@ -108,7 +140,7 @@ function runClaude(prompt, sessionId, onEvent) {
     while ((nl = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, nl).trim();
       buffer = buffer.slice(nl + 1);
-      if (line) for (const ev of parseStreamLine(line)) onEvent(ev);
+      if (line) for (const ev of parse(line)) onEvent(ev);
     }
   });
   child.stderr.setEncoding('utf8');
@@ -118,13 +150,15 @@ function runClaude(prompt, sessionId, onEvent) {
 }
 
 async function handleJob(message, prompt) {
-  const key = message.channelId;
+  const backend = settings.backend;
+  const key = sessionKey(backend, message.channelId);
   const started = Date.now();
   const steps = [];
+  const seenSteps = new Set();
   let result = null;
   let lastText = '';
 
-  const status = await message.reply('⏳ 작업 시작…');
+  const status = await message.reply(`⏳ 작업 시작… (${AI_LABEL[backend]})`);
   let dirty = false;
   const ticker = setInterval(() => {
     if (!dirty) return;
@@ -132,11 +166,14 @@ async function handleJob(message, prompt) {
     status.edit(progressText(steps, Date.now() - started)).catch(() => {});
   }, 2500);
 
-  const { child, done } = runClaude(prompt, sessions[key], (ev) => {
+  const { child, done } = runAgent(backend, prompt, sessions[key], (ev) => {
     if (ev.kind === 'session') { sessions[key] = ev.id; saveSessions(); }
-    else if (ev.kind === 'tool') { steps.push(ev.text); dirty = true; }
+    else if (ev.kind === 'tool') {
+      if (ev.key !== undefined) { if (seenSteps.has(ev.key)) return; seenSteps.add(ev.key); }
+      steps.push(ev.text); dirty = true;
+    }
     else if (ev.kind === 'text') { lastText = ev.text; }
-    else if (ev.kind === 'result') { result = ev; }
+    else if (ev.kind === 'result') { result = result && !ev.text ? { ...ev, text: result.text } : ev; }
   });
   current = { child, channelId: key, started };
   const timer = setTimeout(() => { current && (current.timedOut = true); child.kill('SIGTERM'); }, config.timeoutMs);
@@ -157,7 +194,7 @@ async function handleJob(message, prompt) {
     header = `${result.isError ? '⚠️ 오류' : '✅ 완료'} (${secs}초, 단계 ${steps.length}개)`;
     body = result.text || lastText;
   } else {
-    header = `⚠️ Claude Code가 비정상 종료됨 (code ${code})`;
+    header = `⚠️ ${AI_LABEL[backend]}가 비정상 종료됨 (code ${code})`;
     body = stderr.trim() ? '```\n' + stderr.trim().slice(-1500) + '\n```' : '';
   }
   await status.edit(header).catch(() => {});
@@ -194,15 +231,16 @@ client.on(Events.MessageCreate, async (message) => {
   try {
     if (text === '!help') {
       await message.reply([
-        '메시지를 보내면 공기계의 Claude Code가 폰을 조작합니다. 같은 채널(스레드)에서는 대화가 이어집니다.',
+        '메시지를 보내면 공기계의 AI(기본 Claude Code)가 폰을 조작합니다. 같은 채널(스레드)에서는 대화가 이어집니다.',
         '`!new` 새 대화 시작 · `!stop` 진행 중인 작업 중지 · `!status` 상태 확인',
         '`!shot on` / `!shot off` 작업 후 스크린샷 첨부 켜기/끄기 (기본 꺼짐) · `!screen` 지금 화면 보기',
+        '`!ai claude` / `!ai gemini` / `!ai codex` 사용할 AI 바꾸기 (`!ai`로 현재 확인)',
         '`!mention on` / `!mention off` 서버 채널에서 봇을 멘션한 메시지에만 반응 (기본 꺼짐, DM은 항상 반응)',
       ].join('\n'));
       return;
     }
     if (text === '!new') {
-      delete sessions[message.channelId];
+      delete sessions[sessionKey(settings.backend, message.channelId)];
       saveSessions();
       await message.reply('🆕 새 대화를 시작합니다.');
       return;
@@ -215,7 +253,7 @@ client.on(Events.MessageCreate, async (message) => {
     }
     if (text === '!status') {
       const busy = current ? `작업 중 (${Math.round((Date.now() - current.started) / 1000)}초째)` : '대기 중';
-      await message.reply(`상태: ${busy} · 이 채널 세션: ${sessions[message.channelId] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'} · 멘션 필요: ${settings.mentionOnly ? '켜짐' : '꺼짐'}`);
+      await message.reply(`상태: ${busy} · AI: ${AI_LABEL[settings.backend]} · 이 채널 세션: ${sessions[sessionKey(settings.backend, message.channelId)] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'} · 멘션 필요: ${settings.mentionOnly ? '켜짐' : '꺼짐'}`);
       return;
     }
     if (text === '!shot' || text.startsWith('!shot ')) {
@@ -223,6 +261,20 @@ client.on(Events.MessageCreate, async (message) => {
       if (want === undefined) { await message.reply('사용법: `!shot on` 또는 `!shot off`'); return; }
       if (want !== null) { settings.screenshot = want; saveSettings(); }
       await message.reply(`📷 작업 후 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'}`);
+      return;
+    }
+    if (text === '!ai' || text.startsWith('!ai ')) {
+      const arg = text.split(/\s+/)[1];
+      if (arg === undefined) {
+        await message.reply(`지금 AI: ${AI_LABEL[settings.backend]}\n바꾸기: ${BACKENDS.map((b) => `\`!ai ${b}\``).join(' · ')}`);
+        return;
+      }
+      const backend = normalizeBackend(arg);
+      if (!backend) { await message.reply(`모르는 AI입니다. ${BACKENDS.map((b) => `\`!ai ${b}\``).join(' · ')} 중에서 고르세요.`); return; }
+      if (current) { await message.reply('⏳ 작업 중에는 AI를 바꿀 수 없습니다.'); return; }
+      settings.backend = backend;
+      saveSettings();
+      await message.reply(`🤖 AI를 ${AI_LABEL[backend]}(으)로 바꿨습니다. 대화는 AI마다 따로 이어집니다.`);
       return;
     }
     if (text === '!mention' || text.startsWith('!mention ')) {
