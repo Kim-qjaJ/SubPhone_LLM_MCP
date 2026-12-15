@@ -138,6 +138,10 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 ```
 토큰이 없거나 틀리면 401, 브라우저에서 온 낯선 도메인 Origin은 403, GET은 405를 돌려줍니다.
 
+## 7. PC 없이 쓰기: 공기계 안의 Claude Code + 디스코드 봇
+공기계의 Termux에 Ubuntu(proot-distro)를 깔고 공식 설치 스크립트(`curl -fsSL https://claude.ai/install.sh | bash`)로 Claude Code를 설치하면, `http://127.0.0.1:8765/mcp`로 이 서버에 붙어 폰 혼자 동작합니다(Termux는 GitHub/F-Droid 버전 사용, Android 공식 지원 환경은 아님).
+메인폰 디스코드에서 지시를 보내는 봇은 [`bot/`](bot/README.md)을 참고하세요.
+
 ## 보안
 - **Tailscale 사용을 권장합니다.** 폰과 PC를 같은 tailnet에 넣고 100.x 주소로 접속하세요.
 - **포트를 인터넷에 직접 열지 마세요**(공유기 포트포워딩 금지). 이 서버는 폰 전체를 조작할 수 있고, 통신은 암호화되지 않은 HTTP입니다.

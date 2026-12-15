@@ -1,0 +1,96 @@
+// Pure helpers (no Discord / process dependencies) so they can be unit tested with `node --test`.
+
+/** Parses a simple KEY=VALUE env file. Ignores blank lines and # comments; strips matching quotes. */
+export function parseEnv(text) {
+  const out = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    let value = line.slice(eq + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+/** Splits text into chunks that fit Discord's 2000-char message limit, preferring line breaks. */
+export function splitMessage(text, max = 1900) {
+  const chunks = [];
+  let rest = text ?? '';
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf('\n', max);
+    if (cut < max / 2) cut = max;
+    chunks.push(rest.slice(0, cut));
+    rest = rest.slice(cut).replace(/^\n/, '');
+  }
+  if (rest.length > 0 || chunks.length === 0) chunks.push(rest);
+  return chunks;
+}
+
+/** One-line description of a tool call for the progress message. Never shows typed text. */
+export function describeToolUse(name, input = {}) {
+  const short = name.replace(/^mcp__phone__/, '');
+  const args = { ...input };
+  if (short === 'type_text' && typeof args.text === 'string') {
+    args.text = `<${args.text.length} chars>`;
+  }
+  delete args.return_screen;
+  const json = Object.keys(args).length ? JSON.stringify(args) : '';
+  const s = `${short}${json ? ' ' + json : ''}`;
+  return s.length > 90 ? s.slice(0, 89) + '…' : s;
+}
+
+/**
+ * Interprets one stream-json line from `claude -p --output-format stream-json --verbose`.
+ * Returns a list of events: {kind:'session', id} | {kind:'tool', text} | {kind:'text', text}
+ * | {kind:'result', text, isError, turns, durationMs, sessionId}.
+ */
+export function parseStreamLine(line) {
+  let msg;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  const events = [];
+  if (msg.type === 'system' && msg.subtype === 'init' && msg.session_id) {
+    events.push({ kind: 'session', id: msg.session_id });
+  } else if (msg.type === 'assistant' && Array.isArray(msg.message?.content)) {
+    for (const block of msg.message.content) {
+      if (block.type === 'tool_use') events.push({ kind: 'tool', text: describeToolUse(block.name, block.input) });
+      else if (block.type === 'text' && block.text?.trim()) events.push({ kind: 'text', text: block.text.trim() });
+    }
+  } else if (msg.type === 'result') {
+    events.push({
+      kind: 'result',
+      text: typeof msg.result === 'string' ? msg.result : '',
+      isError: Boolean(msg.is_error) || msg.subtype !== 'success',
+      turns: msg.num_turns ?? 0,
+      durationMs: msg.duration_ms ?? 0,
+      sessionId: msg.session_id,
+    });
+  }
+  return events;
+}
+
+/** Builds the progress message shown while a job runs. Keeps the last few tool lines. */
+export function progressText(steps, elapsedMs, maxSteps = 12) {
+  const shown = steps.slice(-maxSteps);
+  const hidden = steps.length - shown.length;
+  const lines = [`⏳ 작업 중… (${Math.round(elapsedMs / 1000)}초)`];
+  if (hidden > 0) lines.push(`… 이전 단계 ${hidden}개`);
+  for (const s of shown) lines.push(`🔧 ${s}`);
+  return lines.join('\n');
+}
+
+/** Whether a Discord message author/channel may use the bot. */
+export function isAllowed({ authorId, channelId, parentId, isDM }, { allowedUserId, channelId: onlyChannel }) {
+  if (!allowedUserId || authorId !== allowedUserId) return false;
+  if (!onlyChannel || isDM) return true;
+  return channelId === onlyChannel || parentId === onlyChannel;
+}
