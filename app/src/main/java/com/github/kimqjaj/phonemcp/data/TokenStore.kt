@@ -26,6 +26,7 @@ class TokenStore(context: Context) {
 
     fun regenerate(): String = generateAndSave().also { _token.value = it }
 
+    @android.annotation.SuppressLint("ApplySharedPref") // the token must be on disk before it is handed out
     private fun generateAndSave(): String {
         val bytes = ByteArray(TOKEN_BYTES).also { SecureRandom().nextBytes(it) }
         val token = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
