@@ -87,3 +87,21 @@ test('parseShotCommand understands on/off in English and Korean', async () => {
   assert.equal(parseShotCommand('!shot 꺼'), false);
   assert.equal(parseShotCommand('!shot maybe'), undefined);
 });
+
+test('stripBotMention removes <@id> and <@!id> and reports the mention', async () => {
+  const { stripBotMention } = await import('../lib.mjs');
+  assert.deepEqual(stripBotMention('<@123> 설정 열어줘', '123'), { mentioned: true, text: '설정 열어줘' });
+  assert.deepEqual(stripBotMention('와이파이 <@!123>  켜줘', '123'), { mentioned: true, text: '와이파이 켜줘' });
+  assert.deepEqual(stripBotMention('<@999> 안녕', '123'), { mentioned: false, text: '<@999> 안녕' });
+  assert.deepEqual(stripBotMention('그거 해줘', '123', true), { mentioned: true, text: '그거 해줘' });
+});
+
+test('shouldHandle: mention mode needs a mention in servers, except commands and DMs', async () => {
+  const { shouldHandle } = await import('../lib.mjs');
+  assert.equal(shouldHandle({ mentionMode: false, isDM: false, mentioned: false, text: '해줘' }), true);
+  assert.equal(shouldHandle({ mentionMode: true, isDM: false, mentioned: false, text: '해줘' }), false);
+  assert.equal(shouldHandle({ mentionMode: true, isDM: false, mentioned: true, text: '해줘' }), true);
+  assert.equal(shouldHandle({ mentionMode: true, isDM: false, mentioned: false, text: '!mention off' }), true);
+  assert.equal(shouldHandle({ mentionMode: true, isDM: true, mentioned: false, text: '해줘' }), true);
+  assert.equal(shouldHandle({ mentionMode: true, isDM: false, mentioned: true, text: '' }), false);
+});

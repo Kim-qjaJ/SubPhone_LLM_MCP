@@ -127,11 +127,32 @@ export function imageFromToolResponse(response) {
   return { buffer: Buffer.from(image.data, 'base64'), mimeType: image.mimeType ?? 'image/jpeg' };
 }
 
-/** Parses `!shot`, `!shot on`, `!shot off` (also 켜/꺼). Returns true/false, or null for a status query. */
-export function parseShotCommand(text) {
+/** Parses `!cmd`, `!cmd on`, `!cmd off` (also 켜/꺼). Returns true/false, null for a status query, undefined if invalid. */
+export function parseToggleCommand(text) {
   const arg = text.trim().split(/\s+/)[1]?.toLowerCase();
   if (arg === undefined) return null;
   if (['on', '켜', '켜기', 'true', '1'].includes(arg)) return true;
   if (['off', '꺼', '끄기', 'false', '0'].includes(arg)) return false;
   return undefined;
+}
+
+/** Kept for compatibility with older callers. */
+export const parseShotCommand = parseToggleCommand;
+
+/**
+ * Removes mentions of the bot (<@id> or <@!id>) from a message. `mentioned` is true when the bot
+ * was mentioned in the text or when the message replies to the bot with a ping (repliedToBot).
+ */
+export function stripBotMention(content, botId, repliedToBot = false) {
+  const re = new RegExp(`<@!?${botId}>`, 'g');
+  const mentioned = re.test(content) || repliedToBot;
+  const text = content.replace(new RegExp(`<@!?${botId}>`, 'g'), ' ').replace(/\s+/g, ' ').trim();
+  return { mentioned, text };
+}
+
+/** In mention mode, guild messages need a mention unless they are commands; DMs never need one. */
+export function shouldHandle({ mentionMode, isDM, mentioned, text }) {
+  if (!text) return false;
+  if (!mentionMode || isDM) return true;
+  return mentioned || text.startsWith('!');
 }

@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AttachmentBuilder, Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import {
-  imageFromToolResponse, isAllowed, parseEnv, parseShotCommand, parseStreamLine, phoneMcpFromClaudeConfig, progressText,
-  splitMessage,
+  imageFromToolResponse, isAllowed, parseEnv, parseStreamLine, parseToggleCommand, phoneMcpFromClaudeConfig, progressText,
+  shouldHandle, splitMessage, stripBotMention,
 } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,7 +51,7 @@ const saveSessions = () => writeFileSync(sessionsPath, JSON.stringify(sessions, 
 
 // Bot settings changed by commands (e.g. !shot), kept across restarts. Screenshots default to off.
 const settingsPath = join(here, 'settings.json');
-const settings = { screenshot: false, ...(existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {}) };
+const settings = { screenshot: false, mentionOnly: false, ...(existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {}) };
 const saveSettings = () => writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
 /** Phone MCP endpoint for screenshots: PHONE_MCP_URL/PHONE_MCP_TOKEN, else Claude Code's own `phone` server entry. */
@@ -187,8 +187,9 @@ client.on(Events.MessageCreate, async (message) => {
   };
   if (!isAllowed(ctx, config)) return;
 
-  const text = message.content.trim();
-  if (!text) return;
+  const repliedToBot = message.mentions?.repliedUser?.id === client.user.id;
+  const { mentioned, text } = stripBotMention(message.content, client.user.id, repliedToBot);
+  if (!shouldHandle({ mentionMode: settings.mentionOnly, isDM: ctx.isDM, mentioned, text })) return;
 
   try {
     if (text === '!help') {
@@ -196,6 +197,7 @@ client.on(Events.MessageCreate, async (message) => {
         '메시지를 보내면 공기계의 Claude Code가 폰을 조작합니다. 같은 채널(스레드)에서는 대화가 이어집니다.',
         '`!new` 새 대화 시작 · `!stop` 진행 중인 작업 중지 · `!status` 상태 확인',
         '`!shot on` / `!shot off` 작업 후 스크린샷 첨부 켜기/끄기 (기본 꺼짐) · `!screen` 지금 화면 보기',
+        '`!mention on` / `!mention off` 서버 채널에서 봇을 멘션한 메시지에만 반응 (기본 꺼짐, DM은 항상 반응)',
       ].join('\n'));
       return;
     }
@@ -213,14 +215,23 @@ client.on(Events.MessageCreate, async (message) => {
     }
     if (text === '!status') {
       const busy = current ? `작업 중 (${Math.round((Date.now() - current.started) / 1000)}초째)` : '대기 중';
-      await message.reply(`상태: ${busy} · 이 채널 세션: ${sessions[message.channelId] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'}`);
+      await message.reply(`상태: ${busy} · 이 채널 세션: ${sessions[message.channelId] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'} · 멘션 필요: ${settings.mentionOnly ? '켜짐' : '꺼짐'}`);
       return;
     }
     if (text === '!shot' || text.startsWith('!shot ')) {
-      const want = parseShotCommand(text);
+      const want = parseToggleCommand(text);
       if (want === undefined) { await message.reply('사용법: `!shot on` 또는 `!shot off`'); return; }
       if (want !== null) { settings.screenshot = want; saveSettings(); }
       await message.reply(`📷 작업 후 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'}`);
+      return;
+    }
+    if (text === '!mention' || text.startsWith('!mention ')) {
+      const want = parseToggleCommand(text);
+      if (want === undefined) { await message.reply('사용법: `!mention on` 또는 `!mention off`'); return; }
+      if (want !== null) { settings.mentionOnly = want; saveSettings(); }
+      await message.reply(settings.mentionOnly
+        ? `🔔 멘션 모드 켜짐: 서버 채널에서는 <@${client.user.id}> 멘션(또는 봇 메시지에 답장)한 메시지에만 반응합니다. \`!\` 명령어와 DM은 그대로 받습니다.`
+        : '🔕 멘션 모드 꺼짐: 모든 메시지에 반응합니다.');
       return;
     }
     if (text === '!screen') {
