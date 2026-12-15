@@ -33,8 +33,20 @@ class PhoneTools(
     override fun listTools(): List<ToolDefinition> = ToolSchemas.all
 
     override suspend fun callTool(name: String, arguments: JsonObject): ToolResult = mutex.withLock {
-        withTimeoutOrNull(callTimeoutMs) { run(name, Args(arguments)) }
-            ?: throw ToolException("Tool '$name' timed out after ${callTimeoutMs}ms")
+        withTimeoutOrNull(callTimeoutMs) {
+            val a = Args(arguments)
+            val note = if (name in NEEDS_SCREEN) device.ensureScreenOn() else null
+            val result = run(name, a)
+            if (note == null) result else result.withNote(note)
+        } ?: throw ToolException("Tool '$name' timed out after ${callTimeoutMs}ms")
+    }
+
+    private fun ToolResult.withNote(note: String): ToolResult {
+        val i = content.indexOfFirst { it is ToolContent.Text }
+        val line = "[$note]"
+        if (i < 0) return copy(content = listOf(ToolContent.Text(line)) + content)
+        val t = content[i] as ToolContent.Text
+        return copy(content = content.toMutableList().also { it[i] = ToolContent.Text(line + "\n" + t.text) })
     }
 
     private suspend fun run(name: String, a: Args): ToolResult {
@@ -124,6 +136,11 @@ class PhoneTools(
     }
 
     companion object {
+        /** Tools that read or touch the screen and therefore need it on and unlocked. */
+        private val NEEDS_SCREEN = setOf(
+            "get_screen", "screenshot", "tap", "long_press", "type_text", "swipe", "scroll", "press_key", "open_app",
+        )
+
         const val JPEG_QUALITY = 70
         val DIRECTIONS = mapOf(
             "up" to ScrollDirection.UP, "down" to ScrollDirection.DOWN,

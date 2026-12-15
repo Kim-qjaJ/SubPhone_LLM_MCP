@@ -444,6 +444,35 @@ class AndroidDeviceController(
             .distinctBy { it.packageName }
     }
 
+    override suspend fun ensureScreenOn(): String? {
+        val pm = app.getSystemService(PowerManager::class.java)
+        val km = app.getSystemService(KeyguardManager::class.java)
+        if (pm.isInteractive && !km.isKeyguardLocked) return null
+        val s = service()
+        val wasOff = !pm.isInteractive
+        // An accessibility service may start activities from the background.
+        s.startActivity(
+            Intent(s, WakeActivity::class.java).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS,
+            ),
+        )
+        val deadline = SystemClock.uptimeMillis() + WAKE_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline && !(pm.isInteractive && !km.isKeyguardLocked)) delay(100)
+        if (!pm.isInteractive) throw ToolException("Could not turn the screen on.")
+        if (km.isKeyguardLocked) {
+            throw ToolException(
+                if (km.isDeviceSecure) "The phone is locked with a PIN, pattern or password, which cannot be unlocked automatically. " +
+                    "Ask the user to unlock it, or to set the lock type to Swipe or None."
+                else "The screen is on but the lock screen could not be dismissed. Try swipe(540, 1900, 540, 600) or ask the user.",
+            )
+        }
+        // Let the invisible wake activity finish and the previous app come back.
+        val back = SystemClock.uptimeMillis() + 1_000
+        while (SystemClock.uptimeMillis() < back && activePackage(s) == app.packageName) delay(50)
+        waitForIdle(1_500)
+        return if (wasOff) "screen was off — turned it on and dismissed the lock screen" else "lock screen was showing — dismissed it"
+    }
+
     override suspend fun launchApp(packageName: String): String {
         val s = service() // launching from the bound accessibility service is allowed from the background
         val intent = s.packageManager.getLaunchIntentForPackage(packageName)
@@ -496,6 +525,7 @@ class AndroidDeviceController(
     }
 
     private companion object {
+        const val WAKE_TIMEOUT_MS = 4_000L
         const val NO_WINDOW_RETRY_MS = 1_500L
         const val LAUNCH_WAIT_MS = 3_000L
         const val TRANSITION_WAIT_MS = 2_000L

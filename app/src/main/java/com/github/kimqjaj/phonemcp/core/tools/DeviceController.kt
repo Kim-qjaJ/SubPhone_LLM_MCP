@@ -41,6 +41,13 @@ interface DeviceController {
 
     suspend fun deviceInfo(): String
 
+    /**
+     * Turns the screen on and dismisses a swipe (non-secure) lock screen if needed, so the
+     * screen can be read and touched. Returns a short note when it had to wake the phone,
+     * null when the screen was already usable. Throws ToolException if a PIN/pattern lock remains.
+     */
+    suspend fun ensureScreenOn(): String?
+
     /** Waits until accessibility events stop for a short quiet period, at most [maxMs]. */
     suspend fun waitForIdle(maxMs: Long)
 }

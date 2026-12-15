@@ -50,6 +50,9 @@ class FakeDevice : DeviceController {
     override suspend fun listApps() = apps
     override suspend fun launchApp(packageName: String) = "Launched $packageName".also { calls += "launch($packageName)" }
     override suspend fun deviceInfo() = "model: fake"
+    var screenOff = false
+    override suspend fun ensureScreenOn(): String? =
+        if (screenOff) { screenOff = false; calls += "wake"; "screen was off — turned it on" } else null
     override suspend fun waitForIdle(maxMs: Long) { calls += "idle($maxMs)" }
 }
 
@@ -146,6 +149,24 @@ class PhoneToolsTest {
         tools.callTool("wait", args("""{"ms":1500}"""))
         assertEquals(1500, currentTime - before)
         fails { tools.callTool("wait", args("""{"ms":20000}""")) }
+    }
+
+    @Test fun wakesTheScreenBeforeScreenToolsAndSaysSo() = runTest {
+        device.screenOff = true
+        val r = tools.callTool("tap", args("""{"id":7}"""))
+        assertEquals("wake", device.calls.first())
+        assertTrue(r.firstText.startsWith("[screen was off — turned it on]\nTapped Node(id=7)"))
+        device.calls.clear()
+        tools.callTool("get_screen", args("{}"))
+        assertEquals(listOf("getScreen(false)"), device.calls)
+    }
+
+    @Test fun toolsThatDoNotNeedTheScreenDoNotWakeIt() = runTest {
+        device.screenOff = true
+        tools.callTool("device_info", args("{}"))
+        tools.callTool("list_apps", args("{}"))
+        tools.callTool("wait", args("""{"ms":10}"""))
+        assertFalse("wake" in device.calls)
     }
 
     @Test fun slowCallTimesOut() = runTest {
