@@ -168,7 +168,10 @@ fun SetupTab(env: LinuxEnvironment, onShowTerminal: () -> Unit) {
                         }
                     }
                 }
-                Text("Claude는 화면이 뜨면 /login 을 입력하고, 끝나면 /exit 로 나오세요.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "브라우저가 자동으로 열립니다(안 열리면 터미널 위 [열기]). 로그인 후 받은 코드는 터미널의 [붙여넣기] → [Enter].",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
 

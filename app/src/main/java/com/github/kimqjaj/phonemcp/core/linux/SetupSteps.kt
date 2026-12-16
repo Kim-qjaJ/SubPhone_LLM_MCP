@@ -19,7 +19,8 @@ object SetupSteps {
             "Claude (Claude Code)",
             npmRetry("npm install --prefix $CLAUDE_DIR --save-exact --no-fund --no-audit @anthropic-ai/claude-code@$CLAUDE_VERSION") +
                 " && ln -sf $CLAUDE_BIN /usr/local/bin/claude",
-            "claude",
+            // Login only: no theme picker or folder-trust prompt like the interactive `claude` start.
+            "claude auth login",
             "claude --version",
         ),
         GPT(

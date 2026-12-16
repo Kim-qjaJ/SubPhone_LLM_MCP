@@ -78,13 +78,15 @@ fun TerminalTab(env: LinuxEnvironment) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            KeyButton("붙여넣기") { LinuxTerminal.paste() }
-            KeyButton("Ctrl+C") { LinuxTerminal.send("\u0003") }
-            KeyButton("Tab") { LinuxTerminal.send("\t") }
-            KeyButton("Esc") { LinuxTerminal.send("\u001b") }
+            KeyButton("Enter") { LinuxTerminal.send("\r") }
             KeyButton("↑") { LinuxTerminal.send("\u001b[A") }
             KeyButton("↓") { LinuxTerminal.send("\u001b[B") }
-            KeyButton("Enter") { LinuxTerminal.send("\r") }
+            KeyButton("←") { LinuxTerminal.send("\u001b[D") }
+            KeyButton("→") { LinuxTerminal.send("\u001b[C") }
+            KeyButton("붙여넣기") { LinuxTerminal.paste() }
+            KeyButton("Esc") { LinuxTerminal.send("\u001b") }
+            KeyButton("Ctrl+C") { LinuxTerminal.send("\u0003") }
+            KeyButton("Tab") { LinuxTerminal.send("\t") }
             if (!running) Text("셸이 종료됨 — 탭을 다시 열면 새로 시작", modifier = Modifier.padding(8.dp))
         }
     }
