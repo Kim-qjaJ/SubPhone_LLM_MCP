@@ -74,6 +74,26 @@ android {
     }
 }
 
+// The Discord bot (repo bot/) ships inside the APK as assets/bot/; the setup tab copies it into Ubuntu.
+abstract class CopyBotAssets : DefaultTask() {
+    @get:InputFiles abstract val botFiles: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val dir = outputDir.get().asFile.resolve("bot")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        botFiles.forEach { it.copyTo(dir.resolve(it.name), overwrite = true) }
+    }
+}
+val copyBotAssets = tasks.register<CopyBotAssets>("copyBotAssets") {
+    botFiles.from(listOf("index.mjs", "lib.mjs", "package.json").map { rootProject.file("bot/$it") })
+}
+androidComponents {
+    onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(copyBotAssets, CopyBotAssets::outputDir) }
+}
+
 dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.activity.compose)

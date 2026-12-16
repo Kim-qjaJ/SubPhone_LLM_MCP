@@ -18,6 +18,11 @@ class AppSettings(context: Context) {
         get() = prefs.getBoolean(KEY_WANTED, false)
         set(v) { prefs.edit().putBoolean(KEY_WANTED, v).apply() }
 
+    /** Whether the user turned the Discord bot on (it then starts together with the server). */
+    var botWanted: Boolean
+        get() = prefs.getBoolean(KEY_BOT, false)
+        set(v) { prefs.edit().putBoolean(KEY_BOT, v).apply() }
+
     fun setPort(port: Int) {
         require(port in MIN_PORT..MAX_PORT) { "port must be $MIN_PORT..$MAX_PORT" }
         prefs.edit().putInt(KEY_PORT, port).apply()
@@ -36,5 +41,6 @@ class AppSettings(context: Context) {
         private const val KEY_PORT = "port"
         private const val KEY_AUTO_START = "auto_start"
         private const val KEY_WANTED = "server_wanted"
+        private const val KEY_BOT = "bot_wanted"
     }
 }

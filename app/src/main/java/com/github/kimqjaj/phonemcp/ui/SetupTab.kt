@@ -32,6 +32,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.github.kimqjaj.phonemcp.linux.LinuxEnvironment
 import com.github.kimqjaj.phonemcp.core.linux.McpRegistration
+import com.github.kimqjaj.phonemcp.core.linux.BotSetup
+import com.github.kimqjaj.phonemcp.linux.BotRunner
+import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.github.kimqjaj.phonemcp.core.linux.SetupSteps
 import com.github.kimqjaj.phonemcp.graph
 import com.github.kimqjaj.phonemcp.service.McpServerService
@@ -80,6 +89,21 @@ fun SetupTab(env: LinuxEnvironment, onShowTerminal: () -> Unit) {
     val token by g.tokens.token.collectAsState()
     val port by g.settings.port.collectAsState()
     val serverRunning = McpServerService.status.collectAsState().value is ServerStatus.Running
+
+    // Discord bot steps. The saved token is never shown; the fields start with the saved ids.
+    var botTick by remember { mutableIntStateOf(0) }
+    val savedBotEnv = remember(tick, version, botTick) {
+        env.guestFile(BotSetup.ENV_FILE).takeIf { it.exists() }?.let { BotSetup.parseEnv(it.readText()) } ?: emptyMap()
+    }
+    val botEnvSaved = savedBotEnv["DISCORD_TOKEN"]?.let(BotSetup::isTokenShape) == true
+    var botToken by remember { mutableStateOf("") }
+    var botUser by remember(savedBotEnv) { mutableStateOf(savedBotEnv["ALLOWED_USER_ID"].orEmpty()) }
+    var botChannel by remember(savedBotEnv) { mutableStateOf(savedBotEnv["CHANNEL_ID"].orEmpty()) }
+    var botMsg by remember { mutableStateOf<String?>(null) }
+    val botDeps = remember(tick, version, terminalChanges) { guestExists(env, BotSetup.DEPS_MARKER.removePrefix("/")) }
+    val botRunning by BotRunner.running.collectAsState()
+    val botLog by BotRunner.log.collectAsState()
+    var botWanted by remember { mutableStateOf(g.settings.botWanted) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -208,6 +232,138 @@ fun SetupTab(env: LinuxEnvironment, onShowTerminal: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { Permissions.requestBatteryUnrestricted(ctx) }) { Text("최적화 제외") }
                     OutlinedButton(onClick = { Permissions.openAppDetails(ctx) }) { Text("앱 정보 열기") }
+                }
+            }
+        }
+
+        item {
+            Text(
+                "디스코드 봇 (선택)",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Text(
+                "디스코드로 메시지를 보내면 폰의 AI가 답하고 폰을 조작합니다. 위 기본 과정을 마친 뒤 진행하세요.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        item {
+            StepCard(7, "디스코드 봇 만들기", done = botEnvSaved) {
+                Text(
+                    "1) 개발자 포털 → New Application → 이름 입력\n" +
+                        "2) 왼쪽 Bot → Reset Token → 토큰 복사 (다음 단계에 붙여넣기)\n" +
+                        "3) 같은 화면 아래 Message Content Intent 켜고 저장\n" +
+                        "4) 왼쪽 OAuth2 → URL Generator → bot 선택 → 권한 Send Messages, Read Message History, " +
+                        "Attach Files → 아래 주소를 열어 내 서버에 초대",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FilledTonalButton(onClick = { Permissions.openUrl(ctx, BotSetup.DEVELOPER_PORTAL) }) { Text("개발자 포털 열기") }
+            }
+        }
+
+        item {
+            StepCard(8, "봇 정보 입력", done = botEnvSaved) {
+                Text(
+                    "내 사용자 ID: 디스코드 설정 → 고급 → 개발자 모드 켜기 → 내 프로필 길게 눌러 'ID 복사'. " +
+                        "채널 ID는 비워두면 모든 채널과 DM에서 답합니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    value = botToken, onValueChange = { botToken = it.trim(); botMsg = null },
+                    label = { Text(if (botEnvSaved) "봇 토큰 (저장됨 · 바꿀 때만 입력)" else "봇 토큰") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = botUser, onValueChange = { botUser = it.filter(Char::isDigit); botMsg = null },
+                    label = { Text("내 사용자 ID") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = botChannel, onValueChange = { botChannel = it.filter(Char::isDigit); botMsg = null },
+                    label = { Text("채널 ID (선택)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = {
+                        val token = botToken.ifEmpty { savedBotEnv["DISCORD_TOKEN"].orEmpty() }
+                        botMsg = when {
+                            !BotSetup.isTokenShape(token) -> "봇 토큰 형식이 아닙니다. Reset Token으로 받은 값을 붙여넣으세요."
+                            !BotSetup.isId(botUser) -> "사용자 ID는 17~20자리 숫자입니다."
+                            botChannel.isNotEmpty() && !BotSetup.isId(botChannel) -> "채널 ID는 17~20자리 숫자입니다."
+                            else -> {
+                                env.writeGuestFile(BotSetup.ENV_FILE, BotSetup.envFile(token, botUser, botChannel), private = true)
+                                botToken = ""
+                                botTick++
+                                if (BotRunner.active) { BotRunner.stop(); BotRunner.start(ctx) }
+                                "저장했습니다."
+                            }
+                        }
+                    }, enabled = installed) { Text("저장") }
+                    botMsg?.let { Text(it, color = if (it == "저장했습니다.") Ok else Bad, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
+
+        item {
+            StepCard(9, "봇 설치", done = botDeps) {
+                Text("봇 프로그램을 Ubuntu 안에 넣고 필요한 부품을 받습니다. 1~3분 걸립니다.", style = MaterialTheme.typography.bodySmall)
+                StepButtons(stateOf("bot_install"), enabled = installed && nodeOk, label = if (botDeps) "다시 설치" else "설치") {
+                    env.installBotFiles()
+                    runStep("bot_install", BotSetup.INSTALL_COMMAND)
+                }
+            }
+        }
+
+        item {
+            StepCard(10, "봇 켜기", done = botRunning) {
+                Text(
+                    "켜 두면 서버와 함께 백그라운드에서 돌고, 꺼지면 10초 뒤 다시 켜집니다. " +
+                        "서버 탭의 '부팅 시 자동 시작'을 켜 두면 재부팅 후에도 자동으로 켜집니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "Termux에서 같은 봇을 돌리고 있다면 그쪽은 끄세요 (둘 다 켜져 있으면 답이 두 번 옵니다).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            botRunning -> "실행 중"
+                            botWanted -> "시작하는 중…"
+                            else -> "꺼짐"
+                        },
+                        modifier = Modifier.weight(1f),
+                        color = if (botRunning) Ok else Color.Unspecified,
+                    )
+                    Switch(
+                        checked = botWanted,
+                        enabled = botWanted || (botEnvSaved && botDeps),
+                        onCheckedChange = { on ->
+                            botWanted = on
+                            g.settings.botWanted = on
+                            if (on) {
+                                if (serverRunning) BotRunner.start(ctx) else McpServerService.start(ctx)
+                            } else {
+                                BotRunner.stop()
+                            }
+                        },
+                    )
+                }
+                if (botLog.isNotEmpty()) {
+                    Text(
+                        botLog.takeLast(12).joinToString("\n"),
+                        color = Color.White,
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth().background(Color.Black).padding(8.dp),
+                    )
                 }
             }
         }

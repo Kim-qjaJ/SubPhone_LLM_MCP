@@ -1,5 +1,6 @@
 package com.github.kimqjaj.phonemcp.service
 
+import com.github.kimqjaj.phonemcp.linux.BotRunner
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -96,6 +97,7 @@ class McpServerService : Service() {
                 _status.value = ServerStatus.Running(port)
                 g.log.add("server", true, "listening on 0.0.0.0:$port")
                 notify(buildNotification(port, starting = false))
+                if (g.settings.botWanted) BotRunner.start(this@McpServerService)
             } catch (e: Exception) {
                 val msg = if (e is BindException || e.cause is BindException) {
                     "포트 $port 를 열 수 없습니다 (이미 사용 중). 다른 포트를 선택하세요."
@@ -118,6 +120,7 @@ class McpServerService : Service() {
     }
 
     private fun stopEverything(keepStatus: Boolean = false) {
+        BotRunner.stop()
         server?.let { s -> quietly { s.stop() } }
         if (server != null) graph.log.add("server", true, "stopped")
         server = null

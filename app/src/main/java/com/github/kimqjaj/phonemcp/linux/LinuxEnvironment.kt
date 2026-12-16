@@ -4,6 +4,7 @@ import android.content.Context
 import android.system.Os
 import com.github.kimqjaj.phonemcp.core.linux.FakeProc
 import com.github.kimqjaj.phonemcp.core.linux.ProotCommand
+import com.github.kimqjaj.phonemcp.core.linux.BotSetup
 import com.github.kimqjaj.phonemcp.core.linux.RootfsEntries
 import com.github.kimqjaj.phonemcp.core.linux.UrlOpener
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import java.security.MessageDigest
  * Replaces the separate Termux + proot-distro install.
  */
 class LinuxEnvironment(context: Context) {
+    private val assets = context.applicationContext.assets
     private val base = File(context.filesDir, "linux")
     val rootfs = File(base, "rootfs")
     private val tmp = File(base, "tmp")
@@ -107,6 +109,14 @@ class LinuxEnvironment(context: Context) {
     }
 
     fun guestFile(guestPath: String) = File(rootfs, guestPath.removePrefix("/"))
+
+    /** Copies the Discord bot bundled in the APK into Ubuntu (its .env, settings and node_modules stay). */
+    fun installBotFiles() {
+        for (name in BotSetup.FILES) {
+            val text = assets.open("${BotSetup.ASSET_DIR}/$name").bufferedReader().use { it.readText() }
+            writeGuestFile("${BotSetup.DIR}/$name", text)
+        }
+    }
 
     /** Files the app keeps inside Ubuntu (rewritten on every start, so app updates reach old installs). */
     private fun ensureShims() {

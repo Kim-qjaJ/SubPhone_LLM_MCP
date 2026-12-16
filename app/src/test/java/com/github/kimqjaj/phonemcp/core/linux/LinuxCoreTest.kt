@@ -107,6 +107,26 @@ class LinuxCoreTest {
         assertTrue(UrlOpener.SHIM.contains("> /root/.phonemcp/open-url.tmp && mv /root/.phonemcp/open-url.tmp /root/.phonemcp/open-url"))
     }
 
+    @Test fun botEnvFileHasSettingsAndValidatesInput() {
+        val token = "A".repeat(24) + ".abcdef." + "b".repeat(27)
+        val env = BotSetup.parseEnv(BotSetup.envFile(token, "123456789012345678", ""))
+        assertEquals(token, env["DISCORD_TOKEN"])
+        assertEquals("123456789012345678", env["ALLOWED_USER_ID"])
+        assertEquals("", env["CHANNEL_ID"])
+        assertEquals("/opt/claude-pinned/node_modules/.bin/claude", env["CLAUDE_BIN"])
+        assertFalse(BotSetup.isTokenShape("not a token"))
+        assertFalse(BotSetup.isId("12345"))
+        assertTrue(runCatching { BotSetup.envFile("bad", "123456789012345678", "") }.isFailure)
+    }
+
+    @Test fun botRunCommandReadsTheTokenFromItsFileNotTheCommandLine() {
+        val cmd = BotSetup.runCommand(8765).last()
+        assertTrue(cmd.contains("PHONE_MCP_URL=http://127.0.0.1:8765/mcp"))
+        assertTrue(cmd.contains("PHONE_MCP_TOKEN=\"\$(cat /root/.phonemcp/token)\""))
+        assertTrue(cmd.endsWith("exec node index.mjs"))
+        assertTrue(BotSetup.INSTALL_COMMAND.startsWith("cd /root/phone-agent-bot && ("))
+    }
+
     @Test fun claudeIsPinnedToTheKnownGoodVersion() {
         assertTrue(SetupSteps.Ai.CLAUDE.installCommand.contains("@anthropic-ai/claude-code@2.1.350"))
     }
