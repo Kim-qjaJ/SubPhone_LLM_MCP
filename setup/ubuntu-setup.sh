@@ -6,8 +6,9 @@ set -euo pipefail
 SRC=/root/.phone-mcp-src
 BOT=/root/phone-agent-bot
 PIN_DIR=/opt/claude-pinned
-# 2.1.347+ crashes in -p mode under proot (Bun malloc panic); 2.1.346 is the newest known-good version.
-CLAUDE_VERSION="${CLAUDE_VERSION:-2.1.346}"
+# Pinned to a version verified under proot: 2.1.347~2.1.348 crashed in -p mode (Bun malloc panic),
+# 2.1.349+ works again. Auto-update stays off so a new release cannot silently break the bot.
+CLAUDE_VERSION="${CLAUDE_VERSION:-2.1.350}"
 CLAUDE_BIN="$PIN_DIR/node_modules/.bin/claude"
 MCP_URL="${PHONE_MCP_URL:-http://127.0.0.1:8765/mcp}"
 
