@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeToolUse, isAllowed, parseEnv, parseStreamLine, progressText, splitMessage } from '../lib.mjs';
+import { describeToolUse, isAllowed, parseEnv, parseStreamLine, progressText, screenIsOn, splitMessage } from '../lib.mjs';
 
 test('parseEnv reads keys, skips comments, strips quotes', () => {
   const env = parseEnv('# c\nA=1\n\nB = "two words"\nC=\'x=y\'\nbad line\n');
@@ -45,10 +45,20 @@ test('parseStreamLine maps init, tool_use, text and result', () => {
 
 test('progressText shows the latest steps only', () => {
   const steps = Array.from({ length: 15 }, (_, i) => `step${i}`);
-  const t = progressText(steps, 4200, 12);
+  const t = progressText(steps, 4200, { maxSteps: 12 });
   assert.ok(t.startsWith('⏳ 작업 중… (4초)'));
   assert.ok(t.includes('이전 단계 3개'));
   assert.ok(!t.includes('step2\n') && t.includes('step14'));
+});
+
+test('progressText with showTools=false shows only time and step count', () => {
+  assert.equal(progressText(['tap {"id":3}', 'get_screen'], 12_400, { showTools: false }), '⏳ 작업 중… (12초 · 2단계)');
+});
+
+test('screenIsOn reads device_info', () => {
+  assert.equal(screenIsOn('battery: 80%\nscreen_on: true, locked: false, secure_lock: false'), true);
+  assert.equal(screenIsOn('screen_on: false, locked: true'), false);
+  assert.equal(screenIsOn(''), false);
 });
 
 test('isAllowed accepts only the owner, in the configured channel, its threads, or DMs', () => {

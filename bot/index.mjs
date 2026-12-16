@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { AttachmentBuilder, Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import {
   BACKENDS, buildCommand, imageFromToolResponse, isAllowed, normalizeBackend, parseEnv, parserFor, parseToggleCommand, phoneMcpFromClaudeConfig, progressText,
-  shouldHandle, splitMessage, stripBotMention,
+  screenIsOn, shouldHandle, splitMessage, stripBotMention,
 } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -60,7 +60,7 @@ const SYSTEM_PROMPT = [
   'Use the phone MCP tools to do the task, then report the outcome briefly in Korean (what you did and what you saw).',
   'Screen tools (get_screen, screenshot, tap, type_text, swipe, scroll, press_key, open_app) turn the screen on, so use them only when the request actually needs this phone\'s apps or screen.',
   'For plain conversation, questions, translation, writing, or anything you can answer yourself, reply directly without any phone tool. device_info and list_apps do not turn the screen on.',
-  'If you used a screen tool, call lock_screen as your last tool call to turn the screen off again, unless the user asked to keep the screen on.',
+  'Do not call lock_screen or keep_screen_on unless the user asks; the bot turns the screen off after the task by itself.',
   'Never make payments, purchases, transfers, or enter card/bank details. Never change security settings or delete data.',
   'Before an irreversible or outward-facing action (sending a message, posting, calling, ordering), stop and ask the user to confirm in your final reply instead of doing it.',
   'If a login, CAPTCHA, or verification blocks you, stop and say so.',
@@ -73,7 +73,12 @@ const saveSessions = () => writeFileSync(sessionsPath, JSON.stringify(sessions, 
 
 // Bot settings changed by commands (e.g. !shot), kept across restarts. Screenshots default to off.
 const settingsPath = join(here, 'settings.json');
-const settings = { screenshot: false, mentionOnly: false, backend: 'claude', ...(existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {}) };
+const settings = {
+  screenshot: false, mentionOnly: false, backend: 'claude', autoOff: true, showTools: true,
+  ...(existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {}),
+};
+// !awake on: keep the screen on and skip auto-off. Not saved: the app forgets it when it restarts too.
+let keepAwake = false;
 const saveSettings = () => writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 
 /** Phone MCP endpoint for screenshots: PHONE_MCP_URL/PHONE_MCP_TOKEN, else Claude Code's own `phone` server entry. */
@@ -86,8 +91,8 @@ function phoneMcp() {
   return existsSync(path) ? phoneMcpFromClaudeConfig(readFileSync(path, 'utf8')) : null;
 }
 
-/** Takes a screenshot through the phone MCP server and returns a Discord attachment. */
-async function captureScreen() {
+/** Calls a phone MCP tool directly (not through the AI) and returns the JSON-RPC response. */
+async function callPhoneTool(name, args = {}) {
   const mcp = phoneMcp();
   if (!mcp) throw new Error('phone MCP 서버 설정을 찾지 못했습니다 (PHONE_MCP_URL 또는 claude mcp add).');
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
@@ -95,12 +100,29 @@ async function captureScreen() {
   const res = await fetch(mcp.url, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'screenshot', arguments: { max_width: 720 } } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const { buffer } = imageFromToolResponse(await res.json());
+  return res.json();
+}
+
+const toolText = (response) => response?.result?.content?.find((c) => c.type === 'text')?.text ?? '';
+
+/** Takes a screenshot through the phone MCP server and returns a Discord attachment. */
+async function captureScreen() {
+  const { buffer } = imageFromToolResponse(await callPhoneTool('screenshot', { max_width: 720 }));
   return new AttachmentBuilder(buffer, { name: 'screen.jpg' });
+}
+
+/** After a job or !screen: turns the screen off if it is on, unless auto-off is disabled or !awake is on. */
+async function autoScreenOff() {
+  if (!settings.autoOff || keepAwake) return;
+  try {
+    if (screenIsOn(toolText(await callPhoneTool('device_info')))) await callPhoneTool('lock_screen');
+  } catch (err) {
+    console.error(`auto screen off failed: ${err.message}`);
+  }
 }
 
 async function sendScreenshot(channel) {
@@ -166,7 +188,7 @@ async function handleJob(message, prompt) {
   const ticker = setInterval(() => {
     if (!dirty) return;
     dirty = false;
-    status.edit(progressText(steps, Date.now() - started)).catch(() => {});
+    status.edit(progressText(steps, Date.now() - started, { showTools: settings.showTools })).catch(() => {});
   }, 2500);
 
   const { child, done } = runAgent(backend, prompt, sessions[key], (ev) => {
@@ -205,6 +227,7 @@ async function handleJob(message, prompt) {
     await message.channel.send(chunk);
   }
   if (settings.screenshot) await sendScreenshot(message.channel);
+  await autoScreenOff();
 }
 
 const client = new Client({
@@ -239,6 +262,9 @@ client.on(Events.MessageCreate, async (message) => {
         '`!shot on` / `!shot off` 작업 후 스크린샷 첨부 켜기/끄기 (기본 꺼짐) · `!screen` 지금 화면 보기',
         '`!ai claude` / `!ai gemini` / `!ai codex` 사용할 AI 바꾸기 (`!ai`로 현재 확인)',
         '`!mention on` / `!mention off` 서버 채널에서 봇을 멘션한 메시지에만 반응 (기본 꺼짐, DM은 항상 반응)',
+        '`!autooff on` / `!autooff off` 작업이 끝나면 화면 자동으로 끄기 (기본 켜짐)',
+        '`!awake on` / `!awake off` 화면 계속 켜두기 (켜 두는 동안 자동 끄기 안 함, 봇 재시작 시 해제)',
+        '`!steps on` / `!steps off` 진행 메시지에 사용 중인 도구 표시 (끄면 시간·단계 수만, 기본 켜짐)',
       ].join('\n'));
       return;
     }
@@ -256,7 +282,7 @@ client.on(Events.MessageCreate, async (message) => {
     }
     if (text === '!status') {
       const busy = current ? `작업 중 (${Math.round((Date.now() - current.started) / 1000)}초째)` : '대기 중';
-      await message.reply(`상태: ${busy} · AI: ${AI_LABEL[settings.backend]} · 이 채널 세션: ${sessions[sessionKey(settings.backend, message.channelId)] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'} · 멘션 필요: ${settings.mentionOnly ? '켜짐' : '꺼짐'}`);
+      await message.reply(`상태: ${busy} · AI: ${AI_LABEL[settings.backend]} · 이 채널 세션: ${sessions[sessionKey(settings.backend, message.channelId)] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'} · 멘션 필요: ${settings.mentionOnly ? '켜짐' : '꺼짐'} · 화면 자동 끄기: ${settings.autoOff ? '켜짐' : '꺼짐'} · 화면 계속 켜기: ${keepAwake ? '켜짐' : '꺼짐'} · 도구 표시: ${settings.showTools ? '켜짐' : '꺼짐'}`);
       return;
     }
     if (text === '!shot' || text.startsWith('!shot ')) {
@@ -292,6 +318,35 @@ client.on(Events.MessageCreate, async (message) => {
     if (text === '!screen') {
       if (current) { await message.reply('⏳ 작업 중에는 화면을 따로 찍지 않습니다. 끝난 뒤 다시 시도하세요.'); return; }
       await sendScreenshot(message.channel);
+      await autoScreenOff();
+      return;
+    }
+    if (text === '!autooff' || text.startsWith('!autooff ')) {
+      const want = parseToggleCommand(text);
+      if (want === undefined) { await message.reply('사용법: `!autooff on` 또는 `!autooff off`'); return; }
+      if (want !== null) { settings.autoOff = want; saveSettings(); }
+      await message.reply(`🌙 작업 후 화면 자동 끄기: ${settings.autoOff ? '켜짐' : '꺼짐'}${keepAwake ? ' (지금은 `!awake on` 상태라 끄지 않음)' : ''}`);
+      return;
+    }
+    if (text === '!awake' || text.startsWith('!awake ')) {
+      const want = parseToggleCommand(text);
+      if (want === undefined) { await message.reply('사용법: `!awake on` 또는 `!awake off`'); return; }
+      if (want === null) { await message.reply(`☀️ 화면 계속 켜기: ${keepAwake ? '켜짐' : '꺼짐'}`); return; }
+      if (current) { await message.reply('⏳ 작업 중에는 바꿀 수 없습니다. 끝난 뒤 다시 시도하세요.'); return; }
+      const r = await callPhoneTool('keep_screen_on', { on: want });
+      if (r?.error || r?.result?.isError) { await message.reply(`⚠️ 실패: ${(r.error?.message ?? toolText(r)).slice(0, 300)}`); return; }
+      keepAwake = want;
+      if (!want) await autoScreenOff();
+      await message.reply(want
+        ? '☀️ 화면을 켜고 계속 켜 둡니다. `!awake off`로 해제하세요.'
+        : `☀️ 화면 계속 켜기 해제${settings.autoOff ? ', 화면을 껐습니다.' : '. 화면은 평소처럼 시간이 지나면 꺼집니다.'}`);
+      return;
+    }
+    if (text === '!steps' || text.startsWith('!steps ')) {
+      const want = parseToggleCommand(text);
+      if (want === undefined) { await message.reply('사용법: `!steps on` 또는 `!steps off`'); return; }
+      if (want !== null) { settings.showTools = want; saveSettings(); }
+      await message.reply(`🔧 진행 메시지의 도구 표시: ${settings.showTools ? '켜짐' : '꺼짐 (작업 중 · 시간 · 단계 수만 표시)'}`);
       return;
     }
     if (current) {

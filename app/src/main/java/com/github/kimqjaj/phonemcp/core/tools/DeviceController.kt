@@ -44,6 +44,9 @@ interface DeviceController {
     /** Turns the screen off and locks the phone. Returns a short confirmation. */
     suspend fun lockScreen(): String
 
+    /** Holds the screen on (no timeout) while [on]; lockScreen also releases it. Returns a short confirmation. */
+    suspend fun keepScreenOn(on: Boolean): String
+
     /**
      * Turns the screen on and dismisses a swipe (non-secure) lock screen if needed, so the
      * screen can be read and touched. Returns a short note when it had to wake the phone,

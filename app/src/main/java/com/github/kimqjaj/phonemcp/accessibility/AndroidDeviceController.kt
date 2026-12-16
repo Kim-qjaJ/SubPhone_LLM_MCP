@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +17,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
 import android.view.Display
+import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
@@ -436,7 +439,45 @@ class AndroidDeviceController(
         return "Pressed ${key.name.lowercase()}"
     }
 
+    /** Invisible 1x1 overlay whose FLAG_KEEP_SCREEN_ON stops the screen timeout; null when not held. */
+    private var keepOnView: View? = null
+
+    override suspend fun keepScreenOn(on: Boolean): String = withContext(Dispatchers.Main) {
+        val s = service()
+        val wm = s.getSystemService(WindowManager::class.java)
+        if (on) {
+            if (keepOnView?.isAttachedToWindow != true) {
+                val view = View(s)
+                val params = WindowManager.LayoutParams(
+                    1, 1,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                    PixelFormat.TRANSPARENT,
+                ).apply { gravity = Gravity.TOP or Gravity.START }
+                try {
+                    wm.addView(view, params)
+                } catch (e: RuntimeException) {
+                    throw ToolException("Could not keep the screen on: ${e.message}")
+                }
+                keepOnView = view
+            }
+            "Screen will stay on until keep_screen_on(on=false) or lock_screen."
+        } else {
+            releaseKeepOn(wm)
+            "Screen timeout is back to normal."
+        }
+    }
+
+    private fun releaseKeepOn(wm: WindowManager) {
+        val view = keepOnView ?: return
+        keepOnView = null
+        try { wm.removeView(view) } catch (_: RuntimeException) { /* already gone with the service */ }
+    }
+
     override suspend fun lockScreen(): String {
+        withContext(Dispatchers.Main) { releaseKeepOn(service().getSystemService(WindowManager::class.java)) }
         if (!service().performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)) {
             throw ToolException("The system refused to lock the screen.")
         }

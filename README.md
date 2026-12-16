@@ -27,6 +27,7 @@ Claude Code / Desktop ──HTTP POST /mcp (Bearer 토큰)──▶ 폰 앱(Ktor
 | `wait(ms ≤ 10000)` | 대기 |
 | `device_info()` | 배터리·화면 상태·해상도·안드로이드 버전·모델 |
 | `lock_screen()` | 화면 끄고 잠금 (다음 화면 도구가 자동으로 다시 켬, 스와이프·잠금 없음일 때) |
+| `keep_screen_on(on=true)` | 화면 켜고 꺼지지 않게 유지 / `on=false`로 해제 (`lock_screen`도 해제) |
 
 조작 도구(tap~open_app)는 화면이 안정될 때까지 기다린 뒤 갱신된 화면을 함께 돌려줍니다(`return_screen=false`로 끌 수 있음).
 `get_screen` 출력 예:

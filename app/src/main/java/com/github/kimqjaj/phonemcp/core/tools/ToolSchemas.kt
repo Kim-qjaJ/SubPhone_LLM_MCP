@@ -183,5 +183,11 @@ object ToolSchemas {
             schema { },
             title = "Lock screen", annotations = action,
         ),
+        ToolDefinition(
+            "keep_screen_on",
+            "Keep the screen on (no timeout) until called with on=false or lock_screen. on=true also turns the screen on.",
+            schema { bool("on", "true: turn on and keep on. false: let the screen time out normally again.", true) },
+            title = "Keep screen on", annotations = action,
+        ),
     )
 }

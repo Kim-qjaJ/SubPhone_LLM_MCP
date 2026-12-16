@@ -90,6 +90,12 @@ class PhoneTools(
             }
             "device_info" -> ToolResult.text(device.deviceInfo())
             "lock_screen" -> ToolResult.text(device.lockScreen())
+            "keep_screen_on" -> {
+                val on = a.bool("on", true)
+                val note = if (on) device.ensureScreenOn() else null
+                val result = ToolResult.text(device.keepScreenOn(on))
+                if (note == null) result else result.withNote(note)
+            }
             else -> throw ToolException("Unknown tool: $name")
         }
     }

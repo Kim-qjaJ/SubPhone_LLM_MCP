@@ -51,6 +51,7 @@ class FakeDevice : DeviceController {
     override suspend fun launchApp(packageName: String) = "Launched $packageName".also { calls += "launch($packageName)" }
     override suspend fun deviceInfo() = "model: fake"
     override suspend fun lockScreen() = "Screen turned off and locked.".also { calls += "lock"; screenOff = true }
+    override suspend fun keepScreenOn(on: Boolean) = "keep $on".also { calls += "keep($on)" }
     var screenOff = false
     override suspend fun ensureScreenOn(): String? =
         if (screenOff) { screenOff = false; calls += "wake"; "screen was off — turned it on" } else null
@@ -64,7 +65,7 @@ class PhoneToolsTest {
     @Test fun twelveToolsWithObjectSchemas() {
         val defs = tools.listTools()
         assertEquals(
-            listOf("get_screen", "screenshot", "tap", "long_press", "type_text", "swipe", "scroll", "press_key", "open_app", "list_apps", "wait", "device_info", "lock_screen"),
+            listOf("get_screen", "screenshot", "tap", "long_press", "type_text", "swipe", "scroll", "press_key", "open_app", "list_apps", "wait", "device_info", "lock_screen", "keep_screen_on"),
             defs.map { it.name },
         )
         defs.forEach {
@@ -176,6 +177,15 @@ class PhoneToolsTest {
         assertTrue(r.firstText.contains("locked"))
         tools.callTool("get_screen", args("{}"))
         assertEquals("wake", device.calls[1])
+    }
+
+    @Test fun keepScreenOnWakesTheScreenOnlyWhenTurningOn() = runTest {
+        device.screenOff = true
+        tools.callTool("keep_screen_on", args("""{"on":false}"""))
+        assertEquals(listOf("keep(false)"), device.calls)
+        val r = tools.callTool("keep_screen_on", args("{}"))
+        assertEquals(listOf("keep(false)", "wake", "keep(true)"), device.calls)
+        assertTrue(r.firstText.startsWith("[screen was off"))
     }
 
     @Test fun slowCallTimesOut() = runTest {

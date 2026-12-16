@@ -78,11 +78,16 @@ export function parseStreamLine(line) {
   return events;
 }
 
-/** Builds the progress message shown while a job runs. Keeps the last few tool lines. */
-export function progressText(steps, elapsedMs, maxSteps = 12) {
+/**
+ * Builds the progress message shown while a job runs. Keeps the last few tool lines,
+ * or with showTools=false only the elapsed time and step count.
+ */
+export function progressText(steps, elapsedMs, { maxSteps = 12, showTools = true } = {}) {
+  const secs = Math.round(elapsedMs / 1000);
+  if (!showTools) return `⏳ 작업 중… (${secs}초 · ${steps.length}단계)`;
   const shown = steps.slice(-maxSteps);
   const hidden = steps.length - shown.length;
-  const lines = [`⏳ 작업 중… (${Math.round(elapsedMs / 1000)}초)`];
+  const lines = [`⏳ 작업 중… (${secs}초)`];
   if (hidden > 0) lines.push(`… 이전 단계 ${hidden}개`);
   for (const s of shown) lines.push(`🔧 ${s}`);
   return lines.join('\n');
@@ -263,6 +268,11 @@ export function parseCodexLine(line) {
 
 function safeJson(s) {
   try { return JSON.parse(s); } catch { return {}; }
+}
+
+/** Whether a device_info text says the screen is on. */
+export function screenIsOn(deviceInfoText) {
+  return /screen_on:\s*true/.test(deviceInfoText ?? '');
 }
 
 /** Picks the line parser for a backend. */
