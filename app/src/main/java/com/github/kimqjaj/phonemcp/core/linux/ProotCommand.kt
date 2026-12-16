@@ -3,7 +3,9 @@ package com.github.kimqjaj.phonemcp.core.linux
 /**
  * Builds the proot command line that starts a program inside the bundled Ubuntu rootfs.
  * proot fakes root (-0), turns hard links into symlinks (Android app storage forbids hard links)
- * and kills leftover processes when the shell exits.
+ * and kills leftover processes when the shell exits. The bundled proot, loader, libtalloc and
+ * libandroid-shmem come from Termux's packages (proot 5.1.107.105); only the libtalloc
+ * DT_NEEDED/SONAME was renamed from libtalloc.so.2 to libtalloc.so to fit the lib*.so rule.
  */
 object ProotCommand {
     data class Paths(
@@ -44,10 +46,15 @@ object ProotCommand {
         addAll(command)
     }
 
-    /** Environment for the proot process itself (on the Android side). */
+    /**
+     * Environment for the proot process itself (on the Android side). proot is Termux's build, whose
+     * built-in paths point into Termux; these variables point it at our copies instead, and
+     * LD_LIBRARY_PATH lets it find libtalloc/libandroid-shmem next to it in the native library dir.
+     */
     fun hostEnv(paths: Paths): Map<String, String> = linkedMapOf(
         "PROOT_TMP_DIR" to paths.tmp,
         "PROOT_LOADER" to paths.loader,
+        "LD_LIBRARY_PATH" to paths.proot.substringBeforeLast('/'),
     )
 
     private val BINDS = listOf(

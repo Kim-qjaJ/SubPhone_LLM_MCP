@@ -70,6 +70,7 @@ private fun KeyButton(label: String, onClick: () -> Unit) {
 @SuppressLint("ClickableViewAccessibility")
 private fun createTerminalView(ctx: Context, env: LinuxEnvironment): TerminalView {
     val view = TerminalView(ctx, null)
+    view.setBackgroundColor(android.graphics.Color.BLACK) // the renderer leaves default-colored cells transparent
     view.setTextSize((13 * ctx.resources.displayMetrics.scaledDensity).toInt())
     view.isFocusable = true
     view.isFocusableInTouchMode = true

@@ -26,7 +26,10 @@ class LinuxCoreTest {
     }
 
     @Test fun hostEnvPointsProotAtItsLoaderAndTmp() {
-        assertEquals(mapOf("PROOT_TMP_DIR" to "/f/tmp", "PROOT_LOADER" to "/n/libproot-loader.so"), ProotCommand.hostEnv(paths))
+        assertEquals(
+            mapOf("PROOT_TMP_DIR" to "/f/tmp", "PROOT_LOADER" to "/n/libproot-loader.so", "LD_LIBRARY_PATH" to "/n"),
+            ProotCommand.hostEnv(paths),
+        )
     }
 
     @Test fun safeRelativeNormalizesAndRejectsEscapes() {
