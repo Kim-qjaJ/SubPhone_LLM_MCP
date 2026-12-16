@@ -53,6 +53,8 @@ object BotRunner {
             while (isActive) {
                 // Current token every start, so a regenerated token reaches the bot without re-setup.
                 env.writeGuestFile(McpRegistration.TOKEN_FILE, g.tokens.token.value, private = true)
+                // Bot code from this APK, so an app update also updates the bot (settings/.env stay).
+                runCatching { env.installBotFiles() }.onFailure { append("봇 파일 갱신 실패: ${it.message}") }
                 val pb = ProcessBuilder(env.prootArgs(BotSetup.runCommand(g.settings.port.value)))
                     .directory(env.rootfs)
                     .redirectErrorStream(true)

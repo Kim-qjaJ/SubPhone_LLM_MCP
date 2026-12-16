@@ -1,13 +1,14 @@
 // Discord → Claude Code (headless) relay for the Phone MCP server.
 // Runs inside Termux (proot Ubuntu) on the phone. Only ALLOWED_USER_ID can use it.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AttachmentBuilder, Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import {
-  BACKENDS, buildCommand, imageFromToolResponse, isAllowed, normalizeBackend, parseEnv, parserFor, parseToggleCommand, phoneMcpFromClaudeConfig, progressText,
+  BACKENDS, CLAUDE_MODELS, buildCommand, imageFromToolResponse, isAllowed, normalizeBackend, parseEnv, parserFor, parseToggleCommand, phoneMcpFromClaudeConfig, progressText,
+  parseAgyModels, parseCodexModels, parseModelCommand,
   screenIsOn, shouldHandle, splitMessage, stripBotMention,
 } from './lib.mjs';
 
@@ -74,9 +75,28 @@ const saveSessions = () => writeFileSync(sessionsPath, JSON.stringify(sessions, 
 // Bot settings changed by commands (e.g. !shot), kept across restarts. Screenshots default to off.
 const settingsPath = join(here, 'settings.json');
 const settings = {
-  screenshot: false, mentionOnly: false, backend: 'claude', autoOff: true, showTools: true,
+  screenshot: false, mentionOnly: false, backend: 'claude', autoOff: true, showTools: true, models: {},
   ...(existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, 'utf8')) : {}),
 };
+settings.models ??= {};
+
+/** Model for a backend: chosen with !model, else the .env default ('' = the CLI's own default). */
+const modelOf = (backend) => settings.models[backend] || config.backends[backend].model || '';
+
+/** Models the backend's CLI offers right now (asks the CLI; Claude uses its fixed aliases). */
+function listModels(backend) {
+  if (backend === 'claude') return Promise.resolve(CLAUDE_MODELS);
+  const b = config.backends[backend];
+  const args = backend === 'gemini' ? ['models'] : ['debug', 'models'];
+  return new Promise((resolve) => {
+    execFile(b.bin, args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+      if (err && !stdout) return resolve([]);
+      resolve(backend === 'gemini' ? parseAgyModels(stdout) : parseCodexModels(stdout));
+    });
+  });
+}
+// Last list shown by `!model`, so `!model 3` picks from it.
+const shownModels = {};
 // !awake on: keep the screen on and skip auto-off. Not saved: the app forgets it when it restarts too.
 let keepAwake = false;
 const saveSettings = () => writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
@@ -144,7 +164,7 @@ const sessionKey = (backend, channelId) => (backend === 'claude' ? channelId : `
 function runAgent(backend, prompt, sessionId, onEvent) {
   const b = config.backends[backend];
   const { cmd, args } = buildCommand(backend, {
-    prompt, sessionId, systemPrompt: SYSTEM_PROMPT, model: b.model, bin: b.bin,
+    prompt, sessionId, systemPrompt: SYSTEM_PROMPT, model: modelOf(backend), bin: b.bin,
     allowedTools: config.allowedTools, extraArgs: b.extraArgs,
   });
   const env = { ...process.env };
@@ -261,6 +281,7 @@ client.on(Events.MessageCreate, async (message) => {
         '`!new` 새 대화 시작 · `!stop` 진행 중인 작업 중지 · `!status` 상태 확인',
         '`!shot on` / `!shot off` 작업 후 스크린샷 첨부 켜기/끄기 (기본 꺼짐) · `!screen` 지금 화면 보기',
         '`!ai claude` / `!ai gemini` / `!ai codex` 사용할 AI 바꾸기 (`!ai`로 현재 확인)',
+        '`!model` 지금 AI의 모델 목록 보기 · `!model 번호` 또는 `!model 이름`으로 바꾸기 · `!model default` 기본값으로',
         '`!mention on` / `!mention off` 서버 채널에서 봇을 멘션한 메시지에만 반응 (기본 꺼짐, DM은 항상 반응)',
         '`!autooff on` / `!autooff off` 작업이 끝나면 화면 자동으로 끄기 (기본 켜짐)',
         '`!awake on` / `!awake off` 화면 계속 켜두기 (켜 두는 동안 자동 끄기 안 함, 봇 재시작 시 해제)',
@@ -282,7 +303,7 @@ client.on(Events.MessageCreate, async (message) => {
     }
     if (text === '!status') {
       const busy = current ? `작업 중 (${Math.round((Date.now() - current.started) / 1000)}초째)` : '대기 중';
-      await message.reply(`상태: ${busy} · AI: ${AI_LABEL[settings.backend]} · 이 채널 세션: ${sessions[sessionKey(settings.backend, message.channelId)] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'} · 멘션 필요: ${settings.mentionOnly ? '켜짐' : '꺼짐'} · 화면 자동 끄기: ${settings.autoOff ? '켜짐' : '꺼짐'} · 화면 계속 켜기: ${keepAwake ? '켜짐' : '꺼짐'} · 도구 표시: ${settings.showTools ? '켜짐' : '꺼짐'}`);
+      await message.reply(`상태: ${busy} · AI: ${AI_LABEL[settings.backend]} (${modelOf(settings.backend) || '기본 모델'}) · 이 채널 세션: ${sessions[sessionKey(settings.backend, message.channelId)] ? '있음' : '없음'} · 스크린샷 첨부: ${settings.screenshot ? '켜짐' : '꺼짐'} · 멘션 필요: ${settings.mentionOnly ? '켜짐' : '꺼짐'} · 화면 자동 끄기: ${settings.autoOff ? '켜짐' : '꺼짐'} · 화면 계속 켜기: ${keepAwake ? '켜짐' : '꺼짐'} · 도구 표시: ${settings.showTools ? '켜짐' : '꺼짐'}`);
       return;
     }
     if (text === '!shot' || text.startsWith('!shot ')) {
@@ -304,6 +325,42 @@ client.on(Events.MessageCreate, async (message) => {
       settings.backend = backend;
       saveSettings();
       await message.reply(`🤖 AI를 ${AI_LABEL[backend]}(으)로 바꿨습니다. 대화는 AI마다 따로 이어집니다.`);
+      return;
+    }
+    if (text === '!model' || text.startsWith('!model ')) {
+      const backend = settings.backend;
+      const cmd = parseModelCommand(text);
+      if (cmd.action === 'show') {
+        const wait = await message.reply('모델 목록을 불러오는 중…');
+        const list = await listModels(backend);
+        shownModels[backend] = list;
+        const now = modelOf(backend) || '기본 모델 (CLI 기본값)';
+        const lines = list.map((m, i) => `${i + 1}. \`${m.id}\`${m.label && m.label !== m.id ? ` ${m.label}` : ''}${m.id === modelOf(backend) ? ' ✅' : ''}`);
+        const body = [`🧠 ${AI_LABEL[backend]} 지금 모델: **${now}**`,
+          ...(lines.length ? lines : ['(목록을 받지 못했습니다. `!model 이름`으로 직접 지정할 수 있습니다.)']),
+          '바꾸기: `!model 번호` 또는 `!model 이름` · 되돌리기: `!model default`'].join('\n');
+        const [first, ...rest] = splitMessage(body);
+        await wait.edit(first);
+        for (const chunk of rest) await message.channel.send(chunk);
+        return;
+      }
+      if (current) { await message.reply('⏳ 작업 중에는 모델을 바꿀 수 없습니다.'); return; }
+      if (cmd.action === 'invalid') { await message.reply('모델 이름이 올바르지 않습니다. `!model`로 목록을 확인하세요.'); return; }
+      if (cmd.action === 'reset') {
+        delete settings.models[backend];
+        saveSettings();
+        await message.reply(`🧠 ${AI_LABEL[backend]} 모델을 기본값으로 되돌렸습니다${config.backends[backend].model ? ` (${config.backends[backend].model})` : ''}.`);
+        return;
+      }
+      let name = cmd.name;
+      if (cmd.action === 'pick') {
+        const m = shownModels[backend]?.[cmd.index];
+        if (!m) { await message.reply('그 번호가 없습니다. 먼저 `!model`로 목록을 보세요.'); return; }
+        name = m.id;
+      }
+      settings.models[backend] = name;
+      saveSettings();
+      await message.reply(`🧠 ${AI_LABEL[backend]} 모델을 \`${name}\`(으)로 바꿨습니다. 다음 메시지부터 적용됩니다.`);
       return;
     }
     if (text === '!mention' || text.startsWith('!mention ')) {

@@ -279,3 +279,44 @@ export function screenIsOn(deviceInfoText) {
 export function parserFor(backend) {
   return backend === 'gemini' ? parseAgyLine : backend === 'codex' ? parseCodexLine : parseStreamLine;
 }
+
+/** Claude Code model aliases (always the latest of each family); full ids like claude-opus-5-5 also work. */
+export const CLAUDE_MODELS = [
+  { id: 'fable', label: 'Fable (최상위)' },
+  { id: 'opus', label: 'Opus' },
+  { id: 'sonnet', label: 'Sonnet' },
+  { id: 'haiku', label: 'Haiku (빠름)' },
+];
+
+/** Model names go to the CLI as one argument; refuse anything that could look like a flag or carry spaces. */
+export function isValidModelName(name) {
+  return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/.test(name);
+}
+
+/** `agy models` output: "id<TAB>label" lines (other lines such as "Fetching…" are ignored). */
+export function parseAgyModels(text) {
+  return text.split('\n').map((l) => l.split('\t')).filter((p) => p.length >= 2 && isValidModelName(p[0].trim()))
+    .map(([id, label]) => ({ id: id.trim(), label: label.trim() }));
+}
+
+/** `codex debug models` JSON: the models shown in Codex's own picker. */
+export function parseCodexModels(jsonText) {
+  try {
+    return (JSON.parse(jsonText).models ?? []).filter((m) => m.visibility === 'list' && isValidModelName(m.slug))
+      .map((m) => ({ id: m.slug, label: m.display_name || m.slug }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `!model` → { action: 'show' }, `!model default` → { action: 'reset' },
+ * `!model 3` → { action: 'pick', index: 2 }, `!model opus` → { action: 'set', name }, bad name → { action: 'invalid' }.
+ */
+export function parseModelCommand(text) {
+  const arg = text.trim().split(/\s+/)[1];
+  if (arg === undefined) return { action: 'show' };
+  if (['default', 'reset', '기본', '기본값'].includes(arg.toLowerCase())) return { action: 'reset' };
+  if (/^\d{1,3}$/.test(arg)) return { action: 'pick', index: Number(arg) - 1 };
+  return isValidModelName(arg) ? { action: 'set', name: arg } : { action: 'invalid' };
+}

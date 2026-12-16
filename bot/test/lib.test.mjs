@@ -169,3 +169,19 @@ test('parseCodexLine maps thread, mcp calls, messages and turn end', async () =>
   assert.equal(parseCodexLine('{"type":"turn.completed","usage":{}}')[0].kind, 'result');
   assert.equal(parseCodexLine('{"type":"turn.failed","error":{"message":"quota"}}')[0].isError, true);
 });
+
+test('model command parsing and validation', async () => {
+  const { parseModelCommand, isValidModelName, parseAgyModels, parseCodexModels } = await import('../lib.mjs');
+  assert.deepEqual(parseModelCommand('!model'), { action: 'show' });
+  assert.deepEqual(parseModelCommand('!model default'), { action: 'reset' });
+  assert.deepEqual(parseModelCommand('!model 3'), { action: 'pick', index: 2 });
+  assert.deepEqual(parseModelCommand('!model claude-opus-5-5'), { action: 'set', name: 'claude-opus-5-5' });
+  assert.deepEqual(parseModelCommand('!model --dangerous'), { action: 'invalid' });
+  assert.equal(isValidModelName('gpt-6.3-astra'), true);
+  assert.equal(isValidModelName('a b'), false);
+  assert.deepEqual(parseAgyModels('Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\n'),
+    [{ id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' }]);
+  assert.deepEqual(parseCodexModels('{"models":[{"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","visibility":"list"},{"slug":"x","visibility":"hide"}]}'),
+    [{ id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' }]);
+  assert.deepEqual(parseCodexModels('not json'), []);
+});
