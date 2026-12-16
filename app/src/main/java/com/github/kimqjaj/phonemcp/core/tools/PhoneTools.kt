@@ -89,6 +89,7 @@ class PhoneTools(
                 ToolResult.text("Waited ${ms}ms")
             }
             "device_info" -> ToolResult.text(device.deviceInfo())
+            "lock_screen" -> ToolResult.text(device.lockScreen())
             else -> throw ToolException("Unknown tool: $name")
         }
     }

@@ -436,6 +436,13 @@ class AndroidDeviceController(
         return "Pressed ${key.name.lowercase()}"
     }
 
+    override suspend fun lockScreen(): String {
+        if (!service().performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)) {
+            throw ToolException("The system refused to lock the screen.")
+        }
+        return "Screen turned off and locked."
+    }
+
     override suspend fun listApps(): List<AppInfo> = withContext(Dispatchers.IO) {
         val pm = app.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

@@ -176,5 +176,12 @@ object ToolSchemas {
             schema { },
             title = "Device info", annotations = readOnly,
         ),
+        ToolDefinition(
+            "lock_screen",
+            "Turn the screen off and lock the phone, e.g. when the task is finished. " +
+                "Screen tools turn it back on automatically (only with a swipe lock or no lock).",
+            schema { },
+            title = "Lock screen", annotations = action,
+        ),
     )
 }
