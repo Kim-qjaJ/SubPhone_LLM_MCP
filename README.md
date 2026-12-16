@@ -40,6 +40,8 @@ Claude Code / Desktop ──HTTP POST /mcp (Bearer 토큰)──▶ 폰 앱(Ktor
 
 ## 1. 빌드와 설치
 
+**APK만 받아서 쓰려면:** GitHub Releases의 `PhoneMCP-<버전>.apk`를 폰에서 받아 설치하세요("출처를 알 수 없는 앱 설치" 허용 필요). 직접 빌드하려면 아래 순서대로 합니다.
+
 필요한 것: JDK 17+, Android SDK(platform 37, build-tools 36). Windows 기준입니다.
 
 ```powershell
@@ -139,7 +141,8 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 토큰이 없거나 틀리면 401, 브라우저에서 온 낯선 도메인 Origin은 403, GET은 405를 돌려줍니다.
 
 ## 7. PC 없이 쓰기: 공기계 안의 Claude Code + 디스코드 봇
-공기계의 Termux에 Ubuntu(proot-distro)를 깔고 공식 설치 스크립트(`curl -fsSL https://claude.ai/install.sh | bash`)로 Claude Code를 설치하면, `http://127.0.0.1:8765/mcp`로 이 서버에 붙어 폰 혼자 동작합니다(Termux는 GitHub/F-Droid 버전 사용, Android 공식 지원 환경은 아님).
+공기계의 Termux 안에 Ubuntu(proot-distro)와 Claude Code를 설치하면, `http://127.0.0.1:8765/mcp`로 이 서버에 붙어 폰 혼자 동작합니다(Termux는 GitHub 버전 사용, Android 공식 지원 환경은 아님).
+앱의 **PC 없이 쓰기** 카드가 Termux 설치부터 안내하고, Termux에 붙여넣을 설치 명령(`setup/install.sh`)을 복사해 줍니다. 스크립트가 Ubuntu, Claude Code, 봇, 부팅 자동 실행까지 설치합니다.
 메인폰 디스코드에서 지시를 보내는 봇은 [`bot/`](bot/README.md)을 참고하세요.
 
 ## 8. 다른 MCP 클라이언트 (Gemini·GPT)
@@ -169,4 +172,6 @@ curl -s $URL -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 ```powershell
 .\gradlew.bat testDebugUnitTest   # JVM 단위 테스트
 .\gradlew.bat lintDebug
+.\gradlew.bat assembleRelease     # 배포용 APK. 서명은 루트의 keystore.properties(커밋 안 함)에서 읽음
 ```
+`keystore.properties` 형식: `storeFile=`, `storePassword=`, `keyAlias=`, `keyPassword=`. 이 파일과 키스토어를 잃어버리면 같은 앱으로 업데이트를 배포할 수 없으니 따로 백업하세요.

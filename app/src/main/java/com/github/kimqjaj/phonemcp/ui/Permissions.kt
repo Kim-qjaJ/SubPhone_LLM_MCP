@@ -45,6 +45,20 @@ object Permissions {
         if (!ctx.startActivitySafe(direct)) ctx.startActivitySafe(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 
+    /** Needs a matching `<package>` entry in the manifest's `<queries>` to see other apps. */
+    fun isInstalled(ctx: Context, pkg: String): Boolean = try {
+        ctx.packageManager.getPackageInfo(pkg, 0)
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    fun launchApp(ctx: Context, pkg: String): Boolean =
+        ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { ctx.startActivitySafe(it) } ?: false
+
+    fun openUrl(ctx: Context, url: String) =
+        ctx.startActivitySafe(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
     private fun Context.startActivitySafe(intent: Intent): Boolean = try {
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

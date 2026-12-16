@@ -49,6 +49,7 @@ import com.github.kimqjaj.phonemcp.accessibility.AccessibilityBridge
 import com.github.kimqjaj.phonemcp.core.log.LogEntry
 import com.github.kimqjaj.phonemcp.core.net.AddressKind
 import com.github.kimqjaj.phonemcp.core.net.NetAddresses
+import com.github.kimqjaj.phonemcp.core.setup.AgentSetup
 import com.github.kimqjaj.phonemcp.data.AppSettings
 import com.github.kimqjaj.phonemcp.graph
 import com.github.kimqjaj.phonemcp.service.McpServerService
@@ -79,6 +80,8 @@ fun MainScreen() {
     val notifOk = remember(resumeTick) { Permissions.notificationsGranted(ctx) }
     val batteryOk = remember(resumeTick) { Permissions.batteryUnrestricted(ctx) }
     val lanOk = remember(resumeTick) { Permissions.localNetworkGranted(ctx) }
+    val termuxOk = remember(resumeTick) { Permissions.isInstalled(ctx, AgentSetup.TERMUX_PACKAGE) }
+    val termuxBootOk = remember(resumeTick) { Permissions.isInstalled(ctx, AgentSetup.TERMUX_BOOT_PACKAGE) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { resumeTick++ }
 
@@ -154,6 +157,21 @@ fun MainScreen() {
                     onLan = {
                         if (Build.VERSION.SDK_INT >= 33) permissionLauncher.launch(Manifest.permission.NEARBY_WIFI_DEVICES)
                     },
+                )
+            }
+
+            item {
+                AgentSetupCard(
+                    termuxInstalled = termuxOk,
+                    bootInstalled = termuxBootOk,
+                    serverRunning = status is ServerStatus.Running,
+                    onOpenUrl = { Permissions.openUrl(ctx, it) },
+                    onCopy = { label, text, sensitive ->
+                        Permissions.copy(ctx, label, text, sensitive)
+                        toast("$label 복사됨")
+                    },
+                    token = token,
+                    onLaunch = { pkg -> if (!Permissions.launchApp(ctx, pkg)) toast("앱을 열 수 없습니다") },
                 )
             }
 
@@ -354,7 +372,67 @@ private fun PermissionsCard(
     }
 }
 
-private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+@Composable
+private fun SetupStep(n: Int, title: String, done: Boolean?, detail: String, actions: @Composable () -> Unit) {
+    Column {
+        val mark = if (done == true) "✓" else "$n."
+        Text(
+            "$mark $title",
+            fontWeight = FontWeight.SemiBold,
+            color = if (done == true) OkColor else MaterialTheme.colorScheme.onSurface,
+        )
+        Text(detail, style = MaterialTheme.typography.bodySmall)
+        Row { actions() }
+    }
+}
+
+/** Guides installing Termux and running setup/install.sh, which sets up Claude Code + the Discord bot on this phone. */
+@Composable
+private fun AgentSetupCard(
+    termuxInstalled: Boolean,
+    bootInstalled: Boolean,
+    serverRunning: Boolean,
+    token: String,
+    onOpenUrl: (String) -> Unit,
+    onCopy: (label: String, text: String, sensitive: Boolean) -> Unit,
+    onLaunch: (String) -> Unit,
+) {
+    SectionCard("PC 없이 쓰기 (디스코드 봇)") {
+        Text(
+            "이 폰 안에서 Claude Code를 돌리고, 디스코드로 명령을 보내 폰을 조작합니다. " +
+                "Claude 계정과 디스코드 봇 토큰이 필요합니다.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        SetupStep(
+            1, "Termux 설치", termuxInstalled,
+            if (termuxInstalled) "설치됨"
+            else "GitHub 릴리스에서 arm64-v8a APK를 받으세요 (Play 스토어 버전은 쓰지 마세요).",
+        ) {
+            if (!termuxInstalled) TextButton(onClick = { onOpenUrl(AgentSetup.TERMUX_RELEASES) }) { Text("다운로드 페이지") }
+        }
+        SetupStep(
+            2, "설치 명령 실행", null,
+            "명령을 복사해 Termux에 붙여넣고 Enter. 10~20분 걸리며, 중간에 디스코드 봇 토큰과 MCP 토큰을 묻습니다." +
+                if (serverRunning) "" else "\n먼저 위에서 서버를 켜 두세요.",
+        ) {
+            TextButton(onClick = { onCopy("설치 명령", AgentSetup.installCommand(), false) }) { Text("명령 복사") }
+            TextButton(onClick = { onLaunch(AgentSetup.TERMUX_PACKAGE) }, enabled = termuxInstalled) { Text("Termux 열기") }
+        }
+        SetupStep(3, "MCP 토큰 붙여넣기", null, "설치 중 'MCP 토큰:'이 나오면 복사해서 붙여넣으세요.") {
+            TextButton(onClick = { onCopy("토큰", token, true) }) { Text("토큰 복사") }
+        }
+        SetupStep(
+            4, "재부팅 후 자동 실행 (선택)", bootInstalled,
+            "Termux:Boot를 설치하고 한 번 열어 두세요. Termux·Termux:Boot 둘 다 배터리 '제한 없음'으로.",
+        ) {
+            if (bootInstalled) TextButton(onClick = { onLaunch(AgentSetup.TERMUX_BOOT_PACKAGE) }) { Text("Termux:Boot 열기") }
+            else TextButton(onClick = { onOpenUrl(AgentSetup.TERMUX_BOOT_RELEASES) }) { Text("다운로드 페이지") }
+        }
+        TextButton(onClick = { onOpenUrl(AgentSetup.GUIDE_URL) }) { Text("자세한 설명 (GitHub)") }
+    }
+}
+
+private val timeFormat =SimpleDateFormat("HH:mm:ss", Locale.ROOT)
 
 @Composable
 private fun LogRow(e: LogEntry) {

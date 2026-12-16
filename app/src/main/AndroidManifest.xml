@@ -23,6 +23,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- "PC 없이 쓰기" setup card: detect Termux / Termux:Boot -->
+        <package android:name="com.termux" />
+        <package android:name="com.termux.boot" />
     </queries>
 
     <application
