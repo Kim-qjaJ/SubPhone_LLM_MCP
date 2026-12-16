@@ -62,6 +62,11 @@ fun SetupTab(env: LinuxEnvironment, onShowTerminal: () -> Unit) {
     val progress = session.progress
     val installError = session.installError
     val version = session.version
+    // Logins happen in the terminal without a completion marker, so re-check on every terminal change.
+    val terminalChanges = LinuxTerminal.changes.collectAsState().value
+    val loginStatus = remember(tick, version, terminalChanges) {
+        SetupSteps.Ai.entries.associateWith { aiInstalled(env, it) to aiLoggedIn(env, it) }
+    }
 
     fun runStep(key: String, command: String) {
         session.runStep(ctx, env, key, command)
@@ -138,7 +143,7 @@ fun SetupTab(env: LinuxEnvironment, onShowTerminal: () -> Unit) {
         }
 
         item {
-            StepCard(3, "AI 설치 (쓸 것만)", done = null) {
+            StepCard(3, "AI 설치 (쓸 것만)", done = loginStatus.values.any { it.first }) {
                 Text("쓰고 싶은 AI를 설치하세요. 여러 개 설치해도 됩니다.", style = MaterialTheme.typography.bodySmall)
                 for (ai in SetupSteps.Ai.entries) {
                     val ok = remember(tick, version, ai) { aiInstalled(env, ai) }
@@ -153,18 +158,20 @@ fun SetupTab(env: LinuxEnvironment, onShowTerminal: () -> Unit) {
         }
 
         item {
-            StepCard(4, "AI 로그인", done = null) {
-                Text(
-                    "버튼을 누르면 터미널에서 로그인이 시작됩니다. 나오는 주소를 길게 눌러 복사해 브라우저에서 열고, " +
-                        "받은 코드를 터미널에 붙여넣으세요(터미널을 길게 누르면 붙여넣기).",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                for (ai in SetupSteps.Ai.entries) {
-                    val ok = remember(tick, version, ai) { aiInstalled(env, ai) }
+            val installedAis = loginStatus.filterValues { it.first }
+            StepCard(4, "AI 로그인", done = installedAis.isNotEmpty() && installedAis.values.all { it.second }) {
+                Text("버튼을 누르면 터미널에서 로그인이 시작됩니다.", style = MaterialTheme.typography.bodySmall)
+                for ((ai, status) in loginStatus) {
+                    val (ok, loggedIn) = status
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(ai.label, modifier = Modifier.weight(1f))
+                        Text(
+                            (if (loggedIn) "✓ " else "") + ai.label,
+                            modifier = Modifier.weight(1f),
+                            color = if (loggedIn) Ok else Color.Unspecified,
+                            fontWeight = if (loggedIn) FontWeight.SemiBold else null,
+                        )
                         TextButton(onClick = { LinuxTerminal.run(ctx, env, ai.loginCommand); onShowTerminal() }, enabled = ok) {
-                            Text("로그인")
+                            Text(if (loggedIn) "다시 로그인" else if (ok) "로그인" else "설치 필요")
                         }
                     }
                 }
@@ -259,8 +266,6 @@ private fun guestExists(env: LinuxEnvironment, rel: String): Boolean {
     return f.exists() || Files.isSymbolicLink(f.toPath())
 }
 
-private fun aiInstalled(env: LinuxEnvironment, ai: SetupSteps.Ai): Boolean = when (ai) {
-    SetupSteps.Ai.CLAUDE -> guestExists(env, "opt/claude-pinned/node_modules/@anthropic-ai/claude-code/package.json")
-    SetupSteps.Ai.GPT -> guestExists(env, "usr/local/lib/node_modules/@openai/codex/package.json")
-    SetupSteps.Ai.GEMINI -> guestExists(env, "root/.local/bin/agy")
-}
+private fun aiInstalled(env: LinuxEnvironment, ai: SetupSteps.Ai): Boolean = guestExists(env, ai.installedMarker.removePrefix("/"))
+
+private fun aiLoggedIn(env: LinuxEnvironment, ai: SetupSteps.Ai): Boolean = guestExists(env, ai.loginMarker.removePrefix("/"))

@@ -14,7 +14,18 @@ object SetupSteps {
         "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends " +
             "nodejs npm ca-certificates curl"
 
-    enum class Ai(val label: String, val installCommand: String, val loginCommand: String, val checkCommand: String) {
+    /**
+     * [installedMarker] / [loginMarker]: guest paths that exist once the CLI is installed / logged in
+     * (checked on the phone: each CLI writes its credentials there after a successful login).
+     */
+    enum class Ai(
+        val label: String,
+        val installCommand: String,
+        val loginCommand: String,
+        val checkCommand: String,
+        val installedMarker: String,
+        val loginMarker: String,
+    ) {
         CLAUDE(
             "Claude (Claude Code)",
             npmRetry("npm install --prefix $CLAUDE_DIR --save-exact --no-fund --no-audit @anthropic-ai/claude-code@$CLAUDE_VERSION") +
@@ -22,18 +33,24 @@ object SetupSteps {
             // Login only: no theme picker or folder-trust prompt like the interactive `claude` start.
             "claude auth login",
             "claude --version",
+            "$CLAUDE_DIR/node_modules/@anthropic-ai/claude-code/package.json",
+            "/root/.claude/.credentials.json",
         ),
         GPT(
             "GPT (Codex CLI)",
             npmRetry("npm install -g --no-fund --no-audit @openai/codex"),
             "codex login --device-auth",
             "codex --version",
+            "/usr/local/lib/node_modules/@openai/codex/package.json",
+            "/root/.codex/auth.json",
         ),
         GEMINI(
             "Gemini (Antigravity CLI)",
             "curl -fsSL https://antigravity.google/cli/install.sh | bash",
             "agy",
             "agy --version",
+            "/root/.local/bin/agy",
+            "/root/.gemini/antigravity-cli/antigravity-oauth-token-unified",
         ),
     }
 
