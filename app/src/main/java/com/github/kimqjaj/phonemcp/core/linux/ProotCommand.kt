@@ -30,6 +30,7 @@ object ProotCommand {
         "COLORTERM" to "truecolor",
         "LANG" to "C.UTF-8",
         "TMPDIR" to "/tmp",
+        "BROWSER" to UrlOpener.SHIM_PATH,
     ) + extra
 
     /** Full argv, starting with the proot executable itself. */

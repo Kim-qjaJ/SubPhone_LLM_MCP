@@ -3,15 +3,20 @@ package com.github.kimqjaj.phonemcp.linux
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
 import com.github.kimqjaj.phonemcp.core.linux.ProotCommand
+import com.github.kimqjaj.phonemcp.core.linux.UrlOpener
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
 
 /**
  * The single in-app terminal: a bash shell inside Ubuntu (via proot). Lives as long as the
@@ -30,10 +35,36 @@ object LinuxTerminal {
     private val _changes = MutableStateFlow(0L)
     val changes: StateFlow<Long> = _changes
 
+    /** Watches for links that `xdg-open` inside Ubuntu asks us to open. Kept referenced so it is not GC'd. */
+    private var urlWatcher: FileObserver? = null
+
+    private fun watchUrlRequests(env: LinuxEnvironment) {
+        if (urlWatcher != null) return
+        val dir = env.guestFile(UrlOpener.DIR).apply { mkdirs() }
+        urlWatcher = object : FileObserver(dir, MOVED_TO or CLOSE_WRITE) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path != UrlOpener.REQUEST_NAME) return
+                val f = File(dir, UrlOpener.REQUEST_NAME)
+                val url = runCatching { f.readText().trim() }.getOrNull()
+                f.delete()
+                if (url != null && UrlOpener.isOpenable(url)) main.post { openUrl(url) }
+            }
+        }.also { it.startWatching() }
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            appContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            // No browser, or a background start was blocked: the terminal tab still offers the link.
+        }
+    }
+
     fun session(ctx: Context, env: LinuxEnvironment): TerminalSession {
         appContext = ctx.applicationContext
         session?.let { if (_running.value) return it }
         val args = env.prootArgs()
+        watchUrlRequests(env)
         val hostEnv = ProotCommand.hostEnv(env.paths).map { (k, v) -> "$k=$v" }
         val s = TerminalSession(env.paths.proot, env.rootfs.path, args.toTypedArray(), hostEnv.toTypedArray(), 5000, client)
         session = s
@@ -58,6 +89,14 @@ object LinuxTerminal {
         val s = session(ctx, env)
         if (s.emulator == null) s.updateSize(DEFAULT_COLUMNS, DEFAULT_ROWS, 10, 20)
         s.write(command + "\r")
+    }
+
+    /** Pastes the clipboard into the shell (bracketed paste aware, like a long-press paste). */
+    fun paste() {
+        val s = session ?: return
+        val clip = appContext.getSystemService(ClipboardManager::class.java).primaryClip ?: return
+        val text = clip.getItemAt(0)?.coerceToText(appContext)?.toString() ?: return
+        s.emulator?.paste(text)
     }
 
     /** Sends raw input such as Ctrl+C ("\u0003"). */

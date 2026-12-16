@@ -5,6 +5,7 @@ import android.system.Os
 import com.github.kimqjaj.phonemcp.core.linux.FakeProc
 import com.github.kimqjaj.phonemcp.core.linux.ProotCommand
 import com.github.kimqjaj.phonemcp.core.linux.RootfsEntries
+import com.github.kimqjaj.phonemcp.core.linux.UrlOpener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -59,8 +60,10 @@ class LinuxEnvironment(context: Context) {
     }
 
     /** proot argv for [command] with everything this environment needs bound in. */
-    fun prootArgs(command: List<String> = listOf("/bin/bash", "-l")): List<String> =
-        ProotCommand.args(paths, command, extraBinds = prepareSysdata())
+    fun prootArgs(command: List<String> = listOf("/bin/bash", "-l")): List<String> {
+        ensureShims()
+        return ProotCommand.args(paths, command, extraBinds = prepareSysdata())
+    }
 
     sealed interface Progress {
         data class Downloading(val bytes: Long, val total: Long) : Progress
@@ -93,11 +96,23 @@ class LinuxEnvironment(context: Context) {
     }
 
     /** Writes a file inside the rootfs (owner-only when [private]). [guestPath] is absolute, e.g. /root/x. */
-    fun writeGuestFile(guestPath: String, content: String, private: Boolean = false) {
-        val f = File(rootfs, guestPath.removePrefix("/"))
+    fun writeGuestFile(guestPath: String, content: String, private: Boolean = false, executable: Boolean = false) {
+        val f = guestFile(guestPath)
         f.parentFile?.mkdirs()
         f.writeText(content)
-        Os.chmod(f.path, if (private) 0x180 /* 0600 */ else 0x1A4 /* 0644 */)
+        Os.chmod(f.path, when {
+            private -> if (executable) 0x1C0 /* 0700 */ else 0x180 /* 0600 */
+            else -> if (executable) 0x1ED /* 0755 */ else 0x1A4 /* 0644 */
+        })
+    }
+
+    fun guestFile(guestPath: String) = File(rootfs, guestPath.removePrefix("/"))
+
+    /** Files the app keeps inside Ubuntu (rewritten on every start, so app updates reach old installs). */
+    private fun ensureShims() {
+        if (!isInstalled) return
+        guestFile(UrlOpener.DIR).mkdirs()
+        writeGuestFile(UrlOpener.SHIM_PATH, UrlOpener.SHIM, executable = true)
     }
 
     private suspend fun download(target: File, onProgress: (Progress) -> Unit) {

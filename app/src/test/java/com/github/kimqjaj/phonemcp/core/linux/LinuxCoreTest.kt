@@ -88,6 +88,25 @@ class LinuxCoreTest {
         assertFalse(s.contains("echo \"\$T\""))
     }
 
+    @Test fun lastUrlFindsTheNewestLinkInRecentOutput() {
+        val t = "old https://a.example/x\nBrowser didn't open? Use the URL below\n\nhttps://claude.ai/oauth/authorize?code=1&x=y\n\nPaste code here"
+        assertEquals("https://claude.ai/oauth/authorize?code=1&x=y", UrlOpener.lastUrl(t))
+        assertEquals("https://example.com/device", UrlOpener.lastUrl("Open https://example.com/device."))
+        assertNull(UrlOpener.lastUrl("no links here"))
+        assertNull(UrlOpener.lastUrl("https://old.example\n" + "line\n".repeat(50)))
+    }
+
+    @Test fun onlyWebLinksAreOpenable() {
+        assertTrue(UrlOpener.isOpenable("https://claude.ai/oauth?a=b"))
+        assertFalse(UrlOpener.isOpenable("intent://x#Intent;end"))
+        assertFalse(UrlOpener.isOpenable("file:///etc/passwd"))
+        assertFalse(UrlOpener.isOpenable("https://"))
+    }
+
+    @Test fun xdgOpenShimWritesTheRequestFileAtomically() {
+        assertTrue(UrlOpener.SHIM.contains("> /root/.phonemcp/open-url.tmp && mv /root/.phonemcp/open-url.tmp /root/.phonemcp/open-url"))
+    }
+
     @Test fun claudeIsPinnedToTheKnownGoodVersion() {
         assertTrue(SetupSteps.Ai.CLAUDE.installCommand.contains("@anthropic-ai/claude-code@2.1.350"))
     }

@@ -23,6 +23,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.background
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import com.github.kimqjaj.phonemcp.core.linux.UrlOpener
 import com.github.kimqjaj.phonemcp.linux.LinuxEnvironment
 import com.github.kimqjaj.phonemcp.linux.LinuxTerminal
 import com.termux.terminal.TerminalSession
@@ -41,7 +48,27 @@ fun TerminalTab(env: LinuxEnvironment) {
         return
     }
     val running by LinuxTerminal.running.collectAsState()
+    val changes by LinuxTerminal.changes.collectAsState()
+    val ctx = LocalContext.current
+    // A link in recent output (login pages): offer to open it, for CLIs that only print it.
+    val link = remember(changes) { UrlOpener.lastUrl(LinuxTerminal.transcript()) }
     Column(Modifier.fillMaxSize().imePadding()) {
+        if (link != null) {
+            Row(
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "🔗 " + link.removePrefix("https://").removePrefix("http://"),
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = { Permissions.openUrl(ctx, link) }) { Text("열기") }
+                TextButton(onClick = { Permissions.copy(ctx, "링크", link) }) { Text("복사") }
+            }
+        }
         AndroidView(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             factory = { ctx -> createTerminalView(ctx, env) },
@@ -51,6 +78,7 @@ fun TerminalTab(env: LinuxEnvironment) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            KeyButton("붙여넣기") { LinuxTerminal.paste() }
             KeyButton("Ctrl+C") { LinuxTerminal.send("\u0003") }
             KeyButton("Tab") { LinuxTerminal.send("\t") }
             KeyButton("Esc") { LinuxTerminal.send("\u001b") }
