@@ -55,7 +55,7 @@ class LinuxCoreTest {
     }
 
     @Test fun claudeIsPinnedToTheKnownGoodVersion() {
-        assertTrue(SetupSteps.Ai.CLAUDE.installCommand.contains("@anthropic-ai/claude-code@2.1.346"))
+        assertTrue(SetupSteps.Ai.CLAUDE.installCommand.contains("@anthropic-ai/claude-code@2.1.350"))
     }
 
     @Test fun hostModeDropsSpecialBitsAndKeepsOwnerAccess() {

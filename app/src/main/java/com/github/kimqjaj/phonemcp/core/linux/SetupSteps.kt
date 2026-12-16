@@ -5,8 +5,8 @@ package com.github.kimqjaj.phonemcp.core.linux
  * command finished.
  */
 object SetupSteps {
-    /** 2.1.347+ crashes in -p mode under proot (Bun malloc panic); 2.1.346 is the newest known-good. */
-    const val CLAUDE_VERSION = "2.1.346"
+    /** Verified under proot (2.1.347~2.1.348 crashed in -p mode; 2.1.349+ works). Auto-update stays off. */
+    const val CLAUDE_VERSION = "2.1.350"
     const val CLAUDE_DIR = "/opt/claude-pinned"
     const val CLAUDE_BIN = "$CLAUDE_DIR/node_modules/.bin/claude"
 
