@@ -14,7 +14,19 @@
    - OAuth2 → URL Generator: scope `bot`, 권한 `View Channels`, `Send Messages`, `Read Message History`, `Create Public Threads`, `Send Messages in Threads` → 나만 있는 서버에 초대
 3. 디스코드 설정 → 고급 → 개발자 모드를 켜고, 내 이름 우클릭(길게 누르기) → **사용자 ID 복사**. 채널을 제한하려면 채널 ID도 복사.
 
-## 설치 (Ubuntu 안에서)
+## 자동 설치 (권장)
+Phone MCP 앱의 **PC 없이 쓰기** 카드에서 순서대로 진행하면 됩니다. Termux에서 아래 한 줄을 실행해도 같습니다.
+```
+curl -fsSL https://raw.githubusercontent.com/Kim-qjaJ/SubPhone_LLM_MCP/main/setup/install.sh -o ~/phone-setup.sh && bash ~/phone-setup.sh
+```
+`setup/install.sh`가 하는 일:
+- Ubuntu(proot-distro), Node.js, Claude Code 2.1.346(고정, 자동 업데이트 끔)을 설치합니다.
+- 봇과 실행·부팅 스크립트를 설치합니다.
+- 디스코드 봇 토큰과 MCP 토큰을 묻고 MCP 서버를 등록합니다. 토큰은 서버에 실제로 연결해서 확인합니다.
+
+다시 실행해도 기존 설정(.env, 등록, 로그인)은 유지됩니다. 끝나면 Claude 로그인(`proot-distro login ubuntu -- claude`)만 직접 하면 됩니다.
+
+## 수동 설치 (Ubuntu 안에서)
 ```
 apt-get install -y nodejs npm
 cd /root/phone-agent-bot && npm install && npm test
