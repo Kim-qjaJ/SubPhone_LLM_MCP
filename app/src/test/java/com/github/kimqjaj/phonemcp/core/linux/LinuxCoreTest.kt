@@ -114,6 +114,7 @@ class LinuxCoreTest {
         assertEquals("123456789012345678", env["ALLOWED_USER_ID"])
         assertEquals("", env["CHANNEL_ID"])
         assertEquals("/opt/claude-pinned/node_modules/.bin/claude", env["CLAUDE_BIN"])
+        assertEquals("mcp__phone,WebSearch,WebFetch", env["ALLOWED_TOOLS"])
         assertFalse(BotSetup.isTokenShape("not a token"))
         assertFalse(BotSetup.isId("12345"))
         assertTrue(runCatching { BotSetup.envFile("bad", "123456789012345678", "") }.isFailure)
@@ -124,6 +125,7 @@ class LinuxCoreTest {
         assertTrue(cmd.contains("PHONE_MCP_URL=http://127.0.0.1:8765/mcp"))
         assertTrue(cmd.contains("PHONE_MCP_TOKEN=\"\$(cat /root/.phonemcp/token)\""))
         assertTrue(cmd.endsWith("exec node index.mjs"))
+        assertTrue(cmd.contains("echo \$\$ > /root/.phonemcp/bot.pid && "))
         assertTrue(BotSetup.INSTALL_COMMAND.startsWith("cd /root/phone-agent-bot && ("))
     }
 

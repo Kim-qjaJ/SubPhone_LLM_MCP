@@ -15,6 +15,15 @@ object BotSetup {
 
     val INSTALL_COMMAND = "cd $DIR && " + SetupSteps.npmRetry("npm install --no-fund --no-audit --omit=dev")
 
+    /** Claude tools the bot may use without asking: phone control plus web search/page reading. */
+    const val ALLOWED_TOOLS = "mcp__phone,WebSearch,WebFetch"
+
+    /**
+     * PID of the bot's node process (proot does not hide PIDs). Killing proot alone leaves node
+     * running, so the app kills this PID to stop the bot.
+     */
+    const val PID_FILE = "/root/.phonemcp/bot.pid"
+
     const val DEVELOPER_PORTAL = "https://discord.com/developers/applications"
 
     /**
@@ -23,7 +32,7 @@ object BotSetup {
      */
     fun runCommand(port: Int): List<String> = listOf(
         "/bin/bash", "-lc",
-        "cd $DIR && PHONE_MCP_URL=${McpRegistration.localUrl(port)} " +
+        "cd $DIR && echo \$\$ > $PID_FILE && PHONE_MCP_URL=${McpRegistration.localUrl(port)} " +
             "PHONE_MCP_TOKEN=\"\$(cat ${McpRegistration.TOKEN_FILE})\" exec node index.mjs",
     )
 
@@ -44,6 +53,7 @@ object BotSetup {
             CLAUDE_BIN=${SetupSteps.CLAUDE_BIN}
             DISABLE_AUTOUPDATER=1
             GEMINI_BIN=/root/.local/bin/agy
+            ALLOWED_TOOLS=$ALLOWED_TOOLS
         """.trimIndent() + "\n"
     }
 

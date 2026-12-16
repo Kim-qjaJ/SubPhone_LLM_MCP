@@ -1,6 +1,8 @@
 package com.github.kimqjaj.phonemcp.linux
 
 import android.content.Context
+import android.system.Os
+import android.system.OsConstants
 import com.github.kimqjaj.phonemcp.core.linux.BotSetup
 import com.github.kimqjaj.phonemcp.core.linux.McpRegistration
 import com.github.kimqjaj.phonemcp.core.linux.ProotCommand
@@ -14,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -45,12 +48,14 @@ object BotRunner {
         if (job?.isActive == true) return
         val g = ctx.applicationContext.graph
         val env = g.linux
+        linux = env
         if (!isConfigured(env)) {
             append("봇 설정이 끝나지 않아 시작하지 않았습니다 (간편 설치의 봇 단계를 확인하세요).")
             return
         }
         job = scope.launch {
             while (isActive) {
+                killNode(env) // a bot left over from an earlier app process would answer twice
                 // Current token every start, so a regenerated token reaches the bot without re-setup.
                 env.writeGuestFile(McpRegistration.TOKEN_FILE, g.tokens.token.value, private = true)
                 // Bot code from this APK, so an app update also updates the bot (settings/.env stay).
@@ -86,6 +91,7 @@ object BotRunner {
     fun stop() {
         job?.cancel()
         job = null
+        linux?.let(::killNode)
         process?.let { p ->
             scope.launch {
                 p.destroy()
@@ -94,6 +100,19 @@ object BotRunner {
         }
         process = null
         _running.value = false
+    }
+
+    private var linux: LinuxEnvironment? = null
+
+    /** Kills the bot's node process by its PID file, after checking the PID really is our bot. */
+    private fun killNode(env: LinuxEnvironment) {
+        val f = env.guestFile(BotSetup.PID_FILE)
+        val pid = runCatching { f.readText().trim().toInt() }.getOrNull() ?: return
+        val cmdline = runCatching { File("/proc/$pid/cmdline").readText() }.getOrNull()
+        if (cmdline != null && cmdline.contains("index.mjs")) {
+            runCatching { Os.kill(pid, OsConstants.SIGKILL) }
+        }
+        f.delete()
     }
 
     private fun append(line: String) {
