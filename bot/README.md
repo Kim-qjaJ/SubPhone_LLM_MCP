@@ -20,7 +20,7 @@ Phone MCP 앱의 **PC 없이 쓰기** 카드에서 순서대로 진행하면 됩
 curl -fsSL https://raw.githubusercontent.com/Kim-qjaJ/SubPhone_LLM_MCP/main/setup/install.sh -o ~/phone-setup.sh && bash ~/phone-setup.sh
 ```
 `setup/install.sh`가 하는 일:
-- Ubuntu(proot-distro), Node.js, Claude Code 2.1.346(고정, 자동 업데이트 끔)을 설치합니다.
+- Ubuntu(proot-distro), Node.js, Claude Code 2.1.350(고정, 자동 업데이트 끔)을 설치합니다.
 - 봇과 실행·부팅 스크립트를 설치합니다.
 - 디스코드 봇 토큰과 MCP 토큰을 묻고 MCP 서버를 등록합니다. 토큰은 서버에 실제로 연결해서 확인합니다.
 
@@ -89,11 +89,13 @@ node register-other-clis.mjs     # Claude Code의 phone 등록(URL·토큰)을 a
 - 로그인 전에 `agy`를 고르면 로그인 대기로 멈춰 있다가 시간 초과(기본 10분)로 끝납니다. 그럴 땐 `!stop`.
 - 공기계(proot)에서 `agy` 1.5.31, `codex` 0.177.4 모두 실행됨을 확인(2026-12-16, 로그인 전 단계까지).
 
-## 알려진 문제: Claude Code 2.1.347+ 가 proot에서 `-p` 모드로 죽음
-`panic: malloc: pointer is not the start of an allocated block` (Bun 1.5.0)으로 시작 1~2초 만에 종료됩니다. 대화형 실행은 정상이고, 2.1.346 이하는 `-p`도 정상입니다(2026-12-16 확인, 2.1.348도 재현).
-봇 전용으로 이전 버전을 따로 설치해 고정하세요:
+## Claude Code 버전 고정
+proot에서는 Claude Code 업데이트가 봇을 갑자기 멈추게 할 수 있습니다. 2.1.347~2.1.348은 `-p` 모드에서
+`panic: malloc: pointer is not the start of an allocated block` (Bun)으로 시작 1~2초 만에 죽었고, 2.1.349부터 다시 정상입니다
+(공기계 S22+, proot 5.1.107.105에서 2026-12-17 확인: 2.1.350으로 stream-json + 폰 도구 호출까지 정상).
+그래서 확인한 버전을 봇 전용으로 따로 설치하고 자동 업데이트를 끕니다. 새 버전은 시험해 본 뒤 올리세요:
 ```
-npm install --prefix /opt/claude-pinned @anthropic-ai/claude-code@2.1.346
+npm install --prefix /opt/claude-pinned --save-exact @anthropic-ai/claude-code@2.1.350
 echo "CLAUDE_BIN=/opt/claude-pinned/node_modules/.bin/claude" >> .env
 echo "DISABLE_AUTOUPDATER=1" >> .env
 ```
