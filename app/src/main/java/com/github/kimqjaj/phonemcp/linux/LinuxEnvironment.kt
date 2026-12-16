@@ -2,6 +2,7 @@ package com.github.kimqjaj.phonemcp.linux
 
 import android.content.Context
 import android.system.Os
+import com.github.kimqjaj.phonemcp.core.linux.FakeProc
 import com.github.kimqjaj.phonemcp.core.linux.ProotCommand
 import com.github.kimqjaj.phonemcp.core.linux.RootfsEntries
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,26 @@ class LinuxEnvironment(context: Context) {
     /** proot is only bundled for arm64-v8a. */
     val isSupported: Boolean get() = File(paths.proot).canExecute()
     val isInstalled: Boolean get() = marker.exists()
+
+    private val sysdata = File(base, "sysdata")
+
+    /**
+     * Writes the FakeProc files (refreshed each start so btime is current) and returns the
+     * host → guest binds for proot.
+     */
+    fun prepareSysdata(): Map<String, String> {
+        sysdata.mkdirs()
+        return FakeProc.files(Runtime.getRuntime().availableProcessors(), System.currentTimeMillis() / 1000)
+            .entries.associate { (guest, content) ->
+                val f = File(sysdata, guest.removePrefix("/").replace('/', '_'))
+                f.writeText(content)
+                f.path to guest
+            }
+    }
+
+    /** proot argv for [command] with everything this environment needs bound in. */
+    fun prootArgs(command: List<String> = listOf("/bin/bash", "-l")): List<String> =
+        ProotCommand.args(paths, command, extraBinds = prepareSysdata())
 
     sealed interface Progress {
         data class Downloading(val bytes: Long, val total: Long) : Progress

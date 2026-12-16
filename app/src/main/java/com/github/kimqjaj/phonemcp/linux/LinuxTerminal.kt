@@ -33,7 +33,7 @@ object LinuxTerminal {
     fun session(ctx: Context, env: LinuxEnvironment): TerminalSession {
         appContext = ctx.applicationContext
         session?.let { if (_running.value) return it }
-        val args = ProotCommand.args(env.paths)
+        val args = env.prootArgs()
         val hostEnv = ProotCommand.hostEnv(env.paths).map { (k, v) -> "$k=$v" }
         val s = TerminalSession(env.paths.proot, env.rootfs.path, args.toTypedArray(), hostEnv.toTypedArray(), 5000, client)
         session = s

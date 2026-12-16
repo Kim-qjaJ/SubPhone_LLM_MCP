@@ -17,14 +17,14 @@ object SetupSteps {
     enum class Ai(val label: String, val installCommand: String, val loginCommand: String, val checkCommand: String) {
         CLAUDE(
             "Claude (Claude Code)",
-            "npm install --prefix $CLAUDE_DIR --save-exact --no-fund --no-audit @anthropic-ai/claude-code@$CLAUDE_VERSION" +
+            npmRetry("npm install --prefix $CLAUDE_DIR --save-exact --no-fund --no-audit @anthropic-ai/claude-code@$CLAUDE_VERSION") +
                 " && ln -sf $CLAUDE_BIN /usr/local/bin/claude",
             "claude",
             "claude --version",
         ),
         GPT(
             "GPT (Codex CLI)",
-            "npm install -g --no-fund --no-audit @openai/codex",
+            npmRetry("npm install -g --no-fund --no-audit @openai/codex"),
             "codex login --device-auth",
             "codex --version",
         ),
@@ -35,6 +35,13 @@ object SetupSteps {
             "agy --version",
         ),
     }
+
+    /**
+     * npm under proot sometimes fails on its own cache (ENOENT rename, "Exit handler never called");
+     * clearing the cache and trying again fixes it. Up to 3 tries; the exit code is the last try's.
+     */
+    fun npmRetry(command: String): String =
+        "(for i in 1 2 3; do $command && exit 0; echo \"npm 실패, 다시 시도 (\$i/3)\"; npm cache clean --force >/dev/null 2>&1; sleep 2; done; exit 1)"
 
     /**
      * Appends a line that prints a completion marker with the exit code. The marker is assembled

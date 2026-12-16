@@ -37,10 +37,13 @@ object ProotCommand {
         paths: Paths,
         command: List<String> = listOf("/bin/bash", "-l"),
         extraEnv: Map<String, String> = emptyMap(),
+        /** host path → guest path, e.g. the FakeProc files. */
+        extraBinds: Map<String, String> = emptyMap(),
     ): List<String> = buildList {
         add(paths.proot)
-        addAll(listOf("--kill-on-exit", "--link2symlink", "-0", "-r", paths.rootfs))
+        addAll(listOf("--kill-on-exit", "--link2symlink", "--sysvipc", "-0", "-r", paths.rootfs))
         for (bind in BINDS) addAll(listOf("-b", bind))
+        extraBinds.forEach { (host, guest) -> addAll(listOf("-b", "$host:$guest")) }
         addAll(listOf("-w", "/root", "/usr/bin/env", "-i"))
         guestEnv(extraEnv).forEach { (k, v) -> add("$k=$v") }
         addAll(command)

@@ -25,6 +25,23 @@ class LinuxCoreTest {
         assertTrue(a.indexOf("FOO=bar") < a.indexOf("/bin/bash"))
     }
 
+    @Test fun extraBindsComeBeforeTheCommand() {
+        val a = ProotCommand.args(paths, extraBinds = mapOf("/f/sys/stat" to "/proc/stat"))
+        val i = a.indexOf("/f/sys/stat:/proc/stat")
+        assertEquals("-b", a[i - 1])
+        assertTrue(i < a.indexOf("/usr/bin/env"))
+    }
+
+    @Test fun fakeProcStatHasOneRowPerCpuAndAConsistentUptime() {
+        val f = FakeProc.files(cpus = 8, nowEpochS = 1_000_000)
+        val stat = f.getValue("/proc/stat").lines()
+        assertTrue(stat[0].startsWith("cpu  "))
+        assertEquals(8, stat.count { Regex("^cpu\\d+ ").containsMatchIn(it) })
+        assertTrue("btime ${1_000_000 - 124}" in stat)
+        assertEquals("124.00 800.00\n", f["/proc/uptime"])
+        assertTrue(f.keys.all { it.startsWith("/proc/") })
+    }
+
     @Test fun hostEnvPointsProotAtItsLoaderAndTmp() {
         assertEquals(
             mapOf("PROOT_TMP_DIR" to "/f/tmp", "PROOT_LOADER" to "/n/libproot-loader.so", "LD_LIBRARY_PATH" to "/n"),
@@ -52,6 +69,12 @@ class LinuxCoreTest {
         assertEquals(0, SetupSteps.exitCode("$ $cmd\nok\n__PMCP_DONE_base:0\n$ ", "base"))
         assertEquals(100, SetupSteps.exitCode("__PMCP_DONE_base:0\n__PMCP_DONE_base:100\n", "base"))
         assertNull(SetupSteps.exitCode("__PMCP_DONE_base:0", "claude"))
+    }
+
+    @Test fun npmInstallsAreRetried() {
+        val c = SetupSteps.npmRetry("npm install x")
+        assertTrue(c.startsWith("(for i in 1 2 3; do npm install x && exit 0;") && c.endsWith("done; exit 1)"))
+        assertTrue(SetupSteps.Ai.GPT.installCommand.startsWith("(for i in 1 2 3"))
     }
 
     @Test fun claudeIsPinnedToTheKnownGoodVersion() {
