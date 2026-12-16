@@ -2,6 +2,7 @@ package com.github.kimqjaj.phonemcp.core.linux
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -75,6 +76,16 @@ class LinuxCoreTest {
         val c = SetupSteps.npmRetry("npm install x")
         assertTrue(c.startsWith("(for i in 1 2 3; do npm install x && exit 0;") && c.endsWith("done; exit 1)"))
         assertTrue(SetupSteps.Ai.GPT.installCommand.startsWith("(for i in 1 2 3"))
+    }
+
+    @Test fun mcpScriptRegistersEveryCliWithoutEmbeddingTheToken() {
+        val s = McpRegistration.script(McpRegistration.localUrl(8765))
+        assertTrue(s.contains("URL=\"http://127.0.0.1:8765/mcp\""))
+        assertTrue(s.contains("cat /root/.phonemcp/token"))
+        assertTrue(s.contains("/opt/claude-pinned/node_modules/.bin/claude mcp add"))
+        assertTrue(s.contains("agy mcp add") && s.contains("codex mcp add"))
+        assertTrue(s.contains("\"Authorization: Bearer \$T\""))
+        assertFalse(s.contains("echo \"\$T\""))
     }
 
     @Test fun claudeIsPinnedToTheKnownGoodVersion() {

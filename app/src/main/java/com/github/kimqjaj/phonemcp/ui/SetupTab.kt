@@ -31,7 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.github.kimqjaj.phonemcp.linux.LinuxEnvironment
+import com.github.kimqjaj.phonemcp.core.linux.McpRegistration
 import com.github.kimqjaj.phonemcp.core.linux.SetupSteps
+import com.github.kimqjaj.phonemcp.graph
+import com.github.kimqjaj.phonemcp.service.McpServerService
+import com.github.kimqjaj.phonemcp.service.ServerStatus
+import androidx.compose.runtime.collectAsState
 import com.github.kimqjaj.phonemcp.linux.LinuxTerminal
 import com.github.kimqjaj.phonemcp.linux.SetupSession
 import com.github.kimqjaj.phonemcp.linux.StepState
@@ -66,6 +71,10 @@ fun SetupTab(env: LinuxEnvironment, onShowTerminal: () -> Unit) {
 
     val installed = remember(tick, version, installing) { env.isInstalled }
     val nodeOk = remember(tick, version) { guestExists(env, "usr/bin/node") }
+    val g = ctx.graph
+    val token by g.tokens.token.collectAsState()
+    val port by g.settings.port.collectAsState()
+    val serverRunning = McpServerService.status.collectAsState().value is ServerStatus.Running
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -164,7 +173,24 @@ fun SetupTab(env: LinuxEnvironment, onShowTerminal: () -> Unit) {
         }
 
         item {
-            StepCard(5, "배터리 제한 풀기", done = remember(tick) { Permissions.batteryUnrestricted(ctx) }) {
+            val anyAi = remember(tick, version) { SetupSteps.Ai.entries.any { aiInstalled(env, it) } }
+            StepCard(5, "폰 조작 연결 (MCP 등록)", done = null) {
+                Text(
+                    "설치한 AI 모두가 이 폰의 화면을 읽고 조작할 수 있게 연결합니다. 한 번만 누르면 됩니다. " +
+                        "AI를 새로 설치했거나 서버 탭에서 토큰을 바꿨다면 다시 누르세요.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (!serverRunning) Text("서버 탭에서 서버를 켜 두세요 (봇이 쓸 때 필요).", color = Bad, style = MaterialTheme.typography.bodySmall)
+                StepButtons(stateOf("mcp"), enabled = installed && anyAi, label = "연결") {
+                    env.writeGuestFile(McpRegistration.TOKEN_FILE, token, private = true)
+                    env.writeGuestFile(McpRegistration.SCRIPT_FILE, McpRegistration.script(McpRegistration.localUrl(port)), private = true)
+                    runStep("mcp", "bash ${McpRegistration.SCRIPT_FILE}")
+                }
+            }
+        }
+
+        item {
+            StepCard(6, "배터리 제한 풀기", done = remember(tick) { Permissions.batteryUnrestricted(ctx) }) {
                 Text(
                     "화면이 꺼져도 봇이 멈추지 않도록 배터리 최적화에서 빼세요. 삼성은 앱 정보 → 배터리 → '제한 없음'도 함께 선택하세요.",
                     style = MaterialTheme.typography.bodySmall,
