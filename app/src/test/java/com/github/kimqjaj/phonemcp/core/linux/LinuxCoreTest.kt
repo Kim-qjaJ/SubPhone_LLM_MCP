@@ -1,0 +1,63 @@
+package com.github.kimqjaj.phonemcp.core.linux
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LinuxCoreTest {
+    private val paths = ProotCommand.Paths("/n/libproot.so", "/n/libproot-loader.so", "/f/rootfs", "/f/tmp")
+
+    @Test fun argsStartWithProotAndEndWithTheCommand() {
+        val a = ProotCommand.args(paths, listOf("/bin/bash", "-c", "echo hi"))
+        assertEquals("/n/libproot.so", a.first())
+        assertEquals(listOf("/bin/bash", "-c", "echo hi"), a.takeLast(3))
+        val r = a.indexOf("-r")
+        assertEquals("/f/rootfs", a[r + 1])
+        assertTrue("--link2symlink" in a && "-0" in a && "--kill-on-exit" in a)
+    }
+
+    @Test fun guestEnvironmentIsClearedAndSetExplicitly() {
+        val a = ProotCommand.args(paths, extraEnv = mapOf("FOO" to "bar"))
+        val i = a.indexOf("-i")
+        assertEquals("/usr/bin/env", a[i - 1])
+        assertTrue("HOME=/root" in a && "FOO=bar" in a)
+        assertTrue(a.indexOf("FOO=bar") < a.indexOf("/bin/bash"))
+    }
+
+    @Test fun hostEnvPointsProotAtItsLoaderAndTmp() {
+        assertEquals(mapOf("PROOT_TMP_DIR" to "/f/tmp", "PROOT_LOADER" to "/n/libproot-loader.so"), ProotCommand.hostEnv(paths))
+    }
+
+    @Test fun safeRelativeNormalizesAndRejectsEscapes() {
+        assertEquals("usr/bin/ls", RootfsEntries.safeRelative("./usr/bin/ls"))
+        assertEquals("etc/passwd", RootfsEntries.safeRelative("/etc/passwd"))
+        assertEquals("usr/lib", RootfsEntries.safeRelative("usr/bin/../lib/"))
+        assertNull(RootfsEntries.safeRelative("../../data/x"))
+        assertNull(RootfsEntries.safeRelative("usr/../../x"))
+        assertNull(RootfsEntries.safeRelative("./"))
+    }
+
+    @Test fun hardLinksBecomeAbsoluteGuestSymlinks() {
+        assertEquals("/usr/bin/coreutils", RootfsEntries.hardlinkAsSymlink("usr/bin/coreutils"))
+        assertNull(RootfsEntries.hardlinkAsSymlink("../outside"))
+    }
+
+    @Test fun doneMarkerIsFoundOnlyInTheOutputNotInTheEchoedCommand() {
+        val cmd = SetupSteps.withDoneMarker("apt-get update", "base")
+        assertNull(SetupSteps.exitCode("$ $cmd\nReading package lists...", "base"))
+        assertEquals(0, SetupSteps.exitCode("$ $cmd\nok\n__PMCP_DONE_base:0\n$ ", "base"))
+        assertEquals(100, SetupSteps.exitCode("__PMCP_DONE_base:0\n__PMCP_DONE_base:100\n", "base"))
+        assertNull(SetupSteps.exitCode("__PMCP_DONE_base:0", "claude"))
+    }
+
+    @Test fun claudeIsPinnedToTheKnownGoodVersion() {
+        assertTrue(SetupSteps.Ai.CLAUDE.installCommand.contains("@anthropic-ai/claude-code@2.1.346"))
+    }
+
+    @Test fun hostModeDropsSpecialBitsAndKeepsOwnerAccess() {
+        assertEquals(0x1ED, RootfsEntries.hostMode(0x9ED, isDirectory = false)) // 04755 -> 0755
+        assertEquals(0x1C0 or 0x16D, RootfsEntries.hostMode(0x16D, isDirectory = true)) // 0555 dir -> 0755
+        assertEquals(0x1A4, RootfsEntries.hostMode(0x124, isDirectory = false)) // 0444 -> 0644
+    }
+}

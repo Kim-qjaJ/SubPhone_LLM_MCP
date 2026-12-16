@@ -24,6 +24,7 @@ class AppGraph(context: Context) {
     val registry = SnapshotRegistry()
     val device = AndroidDeviceController(context, registry)
     val tools = PhoneTools(device, callTimeoutMs = 30_000)
+    val linux = com.github.kimqjaj.phonemcp.linux.LinuxEnvironment(context)
 
     val versionName: String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName

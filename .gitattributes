@@ -4,3 +4,4 @@ gradlew text eol=lf
 *.jar binary
 *.sh text eol=lf
 bot/termux-boot/* text eol=lf
+*.so binary

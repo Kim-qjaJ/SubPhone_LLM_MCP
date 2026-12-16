@@ -62,6 +62,11 @@ android {
                 "META-INF/io.netty.versions.properties",
             )
         }
+        // proot and its loader ship as lib*.so so Android installs them into the (executable)
+        // native library dir; they must be extracted to disk to be exec'd.
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     testOptions {
@@ -84,6 +89,8 @@ dependencies {
     implementation(libs.ktor.server.cio)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.termux.terminal.view)
+    implementation(libs.commons.compress)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

@@ -1,0 +1,51 @@
+package com.github.kimqjaj.phonemcp.core.linux
+
+/**
+ * Commands the "간편 설치" screen types into the in-app terminal, and how it tells that a
+ * command finished.
+ */
+object SetupSteps {
+    /** 2.1.347+ crashes in -p mode under proot (Bun malloc panic); 2.1.346 is the newest known-good. */
+    const val CLAUDE_VERSION = "2.1.346"
+    const val CLAUDE_DIR = "/opt/claude-pinned"
+    const val CLAUDE_BIN = "$CLAUDE_DIR/node_modules/.bin/claude"
+
+    const val BASE_PACKAGES =
+        "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends " +
+            "nodejs npm ca-certificates curl"
+
+    enum class Ai(val label: String, val installCommand: String, val loginCommand: String, val checkCommand: String) {
+        CLAUDE(
+            "Claude (Claude Code)",
+            "npm install --prefix $CLAUDE_DIR --save-exact --no-fund --no-audit @anthropic-ai/claude-code@$CLAUDE_VERSION" +
+                " && ln -sf $CLAUDE_BIN /usr/local/bin/claude",
+            "claude",
+            "claude --version",
+        ),
+        GPT(
+            "GPT (Codex CLI)",
+            "npm install -g --no-fund --no-audit @openai/codex",
+            "codex login --device-auth",
+            "codex --version",
+        ),
+        GEMINI(
+            "Gemini (Antigravity CLI)",
+            "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+            "agy",
+            "agy --version",
+        ),
+    }
+
+    /**
+     * Appends a line that prints a completion marker with the exit code. The marker is assembled
+     * by printf at run time, so the echoed command line itself never contains it.
+     */
+    fun withDoneMarker(command: String, id: String): String =
+        "$command; printf '\\n%s%s:%d\\n' '$MARKER_HEAD' '$id' \$?"
+
+    /** Exit code of the step [id] if its completion marker appears in [transcript], else null. */
+    fun exitCode(transcript: String, id: String): Int? =
+        Regex(Regex.escape("$MARKER_HEAD$id:") + "(\\d+)").findAll(transcript).lastOrNull()?.groupValues?.get(1)?.toInt()
+
+    private const val MARKER_HEAD = "__PMCP_DONE_"
+}
